@@ -3,6 +3,7 @@
 import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 
 export const STEP = 5; // m entre deux points du tracé
+export const LIGNE_DEPART = 200; // les voitures attendent en file derrière cette ligne
 export const SURFACES = [
   { id: 'sable', nom: 'Sable', mu: 0.56, crr: 0.085, wet: { mu: 1.04, crr: 0.8 }, dust: 0.7, wear: 0.55, punct: 0.12, color: '#d9a65c' },
   { id: 'gravier', nom: 'Gravier', mu: 0.62, crr: 0.03, wet: { mu: 0.88, crr: 1.15 }, dust: 1, wear: 1, punct: 0.6, color: '#a98f6d' },

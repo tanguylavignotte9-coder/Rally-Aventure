@@ -63,14 +63,16 @@ const comptes = new Map(), jetons = new Map();
 const hacher = (code, sel) => crypto.scryptSync(code, sel, 32, { N: 4096 });
 function connexion(ws, m) {
   if (m.jeton && jetons.has(m.jeton)) { ws.joueur = jetons.get(m.jeton); return { jeton: m.jeton }; }
-  if (m.jeton) return { silencieux: true };
+  if (m.jeton) return { perime: true };
   const pseudo = String(m.pseudo ?? '').trim(), code = String(m.code ?? '');
   if (!/^[\p{L}\p{N} _.-]{2,18}$/u.test(pseudo)) return { erreur: 'Pseudo : 2 à 18 lettres ou chiffres.' };
   if (code.length < 4 || code.length > 64) return { erreur: 'Code secret : au moins 4 caractères.' };
   if ((ws.essais = (ws.essais || 0) + 1) > 12) return { erreur: 'Trop d’essais. Recharge la page.' };
   const k = pseudo.toLowerCase(); let c = comptes.get(k);
+  if (m.creer && c) return { erreur: 'Ce pseudo est déjà pris. Choisis-en un autre, ou connecte-toi s’il est à toi.' };
+  if (!m.creer && !c) return { erreur: 'Aucun compte à ce nom. Vérifie le pseudo ou crée un compte.' };
   if (!c) { if (comptes.size > 200) return { erreur: 'Trop de comptes.' }; const sel = crypto.randomBytes(16); comptes.set(k, (c = { pseudo, sel, h: hacher(code, sel) })); }
-  else if (!crypto.timingSafeEqual(c.h, hacher(code, c.sel))) return { erreur: 'Ce pseudo est pris et le code ne correspond pas.' };
+  else if (!crypto.timingSafeEqual(c.h, hacher(code, c.sel))) return { erreur: 'Code secret incorrect.' };
   const jeton = crypto.randomBytes(24).toString('hex'); jetons.set(jeton, c.pseudo); ws.joueur = c.pseudo;
   return { jeton };
 }
@@ -102,7 +104,7 @@ wss.on('connection', (ws) => {
     if (!m || typeof m !== 'object') return;
     let err = null, ok = null;
     try {
-      if (m.t === 'login') { const r = connexion(ws, m); if (r.erreur) err = r.erreur; else if (!r.silencieux) { envoyer(ws, { t: 'jeton', jeton: r.jeton, pseudo: ws.joueur }); envoyer(ws, etatPour(ws)); } }
+      if (m.t === 'login') { const r = connexion(ws, m); if (r.erreur || r.perime) envoyer(ws, { t: 'refus', txt: r.erreur ?? null }); else { envoyer(ws, { t: 'jeton', jeton: r.jeton, pseudo: ws.joueur }); envoyer(ws, etatPour(ws)); } }
       else if (m.t === 'admin') err = commandeAdmin(ws, m);
       else if (!ws.joueur) err = 'Connecte-toi d’abord.';
       else if (m.t === 'inscrire') { err = race.inscrire(ws.joueur, m); if (!err) { ok = 'Inscription enregistrée.'; publier(); } }

@@ -57,7 +57,19 @@ export function profil(route, s0, s1, { marqueurs = [], hauteur = 150, clic, tit
   if (clic) { svg.style.cursor = 'pointer'; svg.addEventListener('click', (e) => { const r = svg.getBoundingClientRect(); clic(s0 + ((e.clientX - r.left) / r.width) * (s1 - s0)); }); }
   return h('div.graph', {}, svg);
 }
-export function legendeSurfaces() { return h('div.terrain', {}, ...SURFACES.map((q, i) => h('span', {}, h('i', { style: `background:${COUL_SURF[i]}` }), q.nom))); }
+/** Répartition des sols en camembert. Sans légende, le détail reste lisible au survol et par les lecteurs d'écran. */
+export function camembert(surf, { taille = 84, legende = true } = {}) {
+  const parts = surf.map((p, i) => ({ p, i })).filter((e) => e.p > 0.005).sort((a, b) => b.p - a.p), tot = parts.reduce((t, e) => t + e.p, 0), R = 50;
+  const txt = ({ p, i }) => `${SURFACES[i].nom} ${p / tot < 0.01 ? '< 1' : Math.round((p / tot) * 100)} %`, titre = parts.map(txt);
+  const svg = s('svg', { viewBox: '-52 -52 104 104', width: taille, height: taille, role: 'img', 'aria-label': `Types de sol : ${titre.join(', ')}` }); let a = -Math.PI / 2;
+  for (const e of parts) {
+    const b = a + (e.p / tot) * 2 * Math.PI, P = (t) => `${(R * Math.cos(t)).toFixed(2)} ${(R * Math.sin(t)).toFixed(2)}`, trait = { fill: COUL_SURF[e.i], stroke: 'var(--panneau)', 'stroke-width': parts.length > 1 ? (taille < 60 ? 4 : 2.5) : 0, 'stroke-linejoin': 'round' };
+    svg.append(parts.length === 1 ? s('circle', { r: R, ...trait }) : s('path', { d: `M0 0L${P(a)}A${R} ${R} 0 ${b - a > Math.PI ? 1 : 0} 1 ${P(b)}Z`, ...trait })); a = b;
+  }
+  const el = h('div.camembert', { bulle: `Types de sol\n${titre.join('\n')}` }, svg);
+  if (legende) el.append(h('ul', {}, ...parts.map((e, k) => h('li', {}, h('i', { style: `background:${COUL_SURF[e.i]}` }), titre[k]))));
+  return el;
+}
 export function melangeSurfaces(q) { return h('span.terrain', {}, ...q.surf.map((p, i) => ({ p, i })).filter((e) => e.p > 0.07).sort((a, b) => b.p - a.p).map(({ p, i }) => h('span', {}, h('i', { style: `background:${COUL_SURF[i]}` }), `${SURFACES[i].nom} ${Math.round(p * 100)} %`))); }
 export function boutonsAllure(val, change, off = false) {
   return h('div.allure', { role: 'group', 'aria-label': 'Allure' }, ...ALLURES.map((a, k) => h(`button.al${k}`, { type: 'button', 'aria-pressed': k === val, 'aria-label': a.nom, disabled: off, bulle: `${a.nom} : ${a.desc}`, onclick: () => change(k) }, String(k + 1))));

@@ -60,7 +60,7 @@ export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
   const mu = adherence(f, e, si, pr, c.hum);
   let v = Math.min(f.vmax, PRESSIONS[pr].vmax);
   const k = Math.abs(kappa);
-  if (k > 1e-4) v = Math.min(v, Math.sqrt((A.grip * t * mu * G) / k));
+  if (k > 1e-4) v = Math.min(v, Math.sqrt((A.grip * t * mu * G) / (k + (kv < 0 ? -kv * A.grip * mu : 0)))); // une bosse déleste les pneus
   v = Math.min(v, vConfort(f, e, ro) * A.casse * t);
   if (kv < -0.001) v = Math.min(v, Math.sqrt((G * 0.95 * A.crete) / -kv));
   else if (kv > 0.002) v = Math.min(v, Math.sqrt((11 * A.crete * f.travel) / kv));

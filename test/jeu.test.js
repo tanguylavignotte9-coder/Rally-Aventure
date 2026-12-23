@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRoute, racingLine, BIOMES, STEP } from '../shared/route.js';
+import { buildRoute, racingLine, BIOMES, STEP, LIGNE_DEPART } from '../shared/route.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, setupBot } from '../shared/bots.js';
 import { fiche, SETUP_DEFAUT, coutSetup, nettoyerSetup, BUDGET } from '../shared/catalog.js';
@@ -67,4 +67,29 @@ test('une course courte va jusqu’à l’arrivée et désigne un vainqueur', ()
   for (let k = 0; r.phase === 'course' && r.t < 4 * 3600; k++) { r.dette = 60; r.avancer(0); }
   assert.equal(r.phase, 'fin'); const cl = r.classement(), t = cl.map((x) => x.car.tFin); assert.deepEqual(t, [...t].sort((a, b) => a - b)); assert.equal(cl[0].ecart, 0); assert.ok(evts.some((e) => /remporte/.test(e.txt)));
   JSON.stringify([r.meta(), r.live(), r.detail('Ana')]);
+});
+
+test('conduite : pas de freinage injustifié ni de travers en virage', () => {
+  for (const [g, b] of [[2, 4], [3, 0], [3, 2]]) {
+    const r = racingLine(buildRoute(g)), x = rng(g + 9); let q; for (let i = 0; i <= b; i++) q = equipeBot(r, i, x);
+    const c = new Car({ id: b, nom: 'b', ...q, rand: rng(g * 100 + b) }), R = { route: r, t: 0, heureDepart: 11, cars: [c], emit() {} }; c.placer(R, 20, 0); let n = 0, lent = 0, travers = 0, hors = 0, virage = 0;
+    for (let k = 0; c.s < 40e3 && R.t < 5000; k++) {
+      c.step(R); R.t += DT; if (k % 5 || c.etat !== 'course' || c.stop || c.e.creve || R.t < c.aide + 10) continue; n++;
+      if (Math.abs(Math.atan2(c.vy, Math.max(c.vx, 3))) > 0.26) travers++; // plus de 15° : au-delà de la glisse voulue par un pilote à l'attaque
+      if (Math.abs(c.d) > r.HW[c.i]) hors++;
+      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
+    }
+    assert.ok(c.s >= 40e3); assert.ok(travers / n < 0.008, `travers ${travers / n}`); assert.ok(hors / n < 0.005, `hors chemin ${hors / n}`); assert.ok(lent / virage < 0.03, `lenteur ${lent / virage}`);
+  }
+});
+
+test('au départ, les voitures font la queue sans se chevaucher et partent de la ligne', () => {
+  for (const joueurs of [1, 20]) {
+    const r = new Race({ seed: 5, longueurKm: 60 }); for (let i = 0; i < joueurs; i++) r.inscrire('J' + i, { setup: SETUP_DEFAUT }); r.lancer(12); const parti = new Set();
+    while (r.cars.some((c) => c.etat === 'attente')) {
+      r.dette = 1; r.avancer(0); const f = r.cars.filter((c) => c.etat === 'attente').sort((a, b) => b.s - a.s);
+      for (let i = 0; i < f.length; i++) { assert.ok(f[i].s >= 0 && f[i].s <= LIGNE_DEPART + 0.1); if (i) assert.ok(f[i - 1].s - f[i].s > 4.6, `écart ${f[i - 1].s - f[i].s}`); }
+      for (const c of r.cars) if (c.etat !== 'attente' && !parti.has(c.id)) { parti.add(c.id); assert.ok(Math.abs(c.s - LIGNE_DEPART) < 25, `départ à ${c.s}`); }
+    }
+  }
 });

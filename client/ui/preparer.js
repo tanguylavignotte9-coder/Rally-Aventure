@@ -104,7 +104,7 @@ export function vuePreparer(el, app) {
     }
     resume.replaceChildren(...out);
   }
-  function inscrire() { const f = () => { app.envoyer({ t: 'inscrire', setup, plan, couleur, equipe: equipe || app.meta.moi }); modifie = false; }; if (app.meta.moi) f(); else app.connexion(f); }
+  function inscrire() { app.envoyer({ t: 'inscrire', setup, plan, couleur, equipe: equipe || app.meta.moi }); modifie = false; }
 
   // ---- Conseiller : essaie des variantes et garde celles qui font gagner du temps ----
   function panneauConseils() {

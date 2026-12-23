@@ -1,7 +1,7 @@
 // Monde 3D : relief par tuiles, ruban de route, décor, ciel. L'origine flotte avec la caméra
 // (le parcours fait plus de 1000 km, bien trop pour la précision des cartes graphiques).
 import * as T from 'three';
-import { STEP, BIOMES, SURFACES, baseHeight, melange } from '/shared/route.js';
+import { STEP, BIOMES, SURFACES, baseHeight, melange, LIGNE_DEPART } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
@@ -162,7 +162,7 @@ export class Monde {
     this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
     this.partages = new Set([...this.mRoute, this.mSol, this.mBas, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mFil]);
     this.tournants = new Set();
-    this.lieux = [{ s: 25, k: 'arche', t: 'DÉPART' }, { s: R.total - 12, k: 'arche', t: 'ARRIVÉE' }, ...R.secteurs.slice(1).map((q) => ({ s: q.s0, k: R.bivouacs.some((b) => b.secteur === q.i) ? 'bivouac' : 'arche', t: R.bivouacs.some((b) => b.secteur === q.i) ? q.nom.toUpperCase() : `PASSAGE ${q.i}` }))];
+    this.lieux = [{ s: LIGNE_DEPART, k: 'arche', t: 'DÉPART' }, { s: R.total - 12, k: 'arche', t: 'ARRIVÉE' }, ...R.secteurs.slice(1).map((q) => ({ s: q.s0, k: R.bivouacs.some((b) => b.secteur === q.i) ? 'bivouac' : 'arche', t: R.bivouacs.some((b) => b.secteur === q.i) ? q.nom.toUpperCase() : `PASSAGE ${q.i}` }))];
     this.lieux.forEach((l) => (l.i = clamp(Math.round(l.s / STEP), 0, R.N - 1)));
     this.poses = new Map(); this.sites = this.peupler(); this.lieux.push(...this.sites);
     // Vie dans le ciel : oiseaux et hélicoptère de la télévision

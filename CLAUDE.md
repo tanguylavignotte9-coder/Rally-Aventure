@@ -20,4 +20,6 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - `server/` : HTTP + WebSocket, déroulé de la course. Le serveur fait autorité.
 - `client/` : Three.js sans étape de build.
 - `client/scene/` : `formes.js` (géométrie, végétation), `ouvrages.js` (bâtiments, animaux, lieux de vie par biome), `monde.js` (terrain, route, pose du décor), `voitures.js`, `tele.js` (caméras). Le décor reste toujours hors de la chaussée (`Monde.libre`) et n'influe pas sur la physique.
+- Pilote IA (`shared/car.js`) : `essai` prévoit trajectoire et vitesse, `raccord` repart de la trajectoire prévue et non de la position réelle (sinon la moindre dérive fait freiner en plein virage), `piloter` corrige au volant. Mesurer avec `tools/telemetrie.js` avant et après toute modification.
+- Le compte est obligatoire avant tout écran (`portail` dans `client/main.js`). L'onglet Parcours est le premier.
 - `npm test` ; `npm run sim` simule une course complète en accéléré.

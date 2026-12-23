@@ -1,5 +1,5 @@
 // Déroulé d'une course : inscriptions, départs, simulation en temps réel, classement, événements.
-import { buildRoute, racingLine } from '../shared/route.js';
+import { buildRoute, racingLine, LIGNE_DEPART } from '../shared/route.js';
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
@@ -34,8 +34,8 @@ export class Race {
     const prises = new Set(liste.map((l) => l.couleur.toLowerCase())), libres = COULEURS.filter((c) => !prises.has(c)), noms = [...NOMS_BOTS].sort(() => rand() - 0.5);
     for (let i = 0; i < NB_BOTS; i++) liste.push({ joueur: null, nom: noms[i], couleur: libres[i % libres.length], ...equipeBot(this.route, i, rand) });
     for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
-    this.heureDepart = heure; this.t = 0;
-    this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * ECART_DEPART; c.placer(this, 20, 0); return c; });
+    this.heureDepart = heure; this.t = 0; const file = Math.min(9, (LIGNE_DEPART - 10) / liste.length); // m entre deux voitures dans la file
+    this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * ECART_DEPART; c.ligne = LIGNE_DEPART; c.ecartFile = file; c.placer(this, LIGNE_DEPART - i * file, 0); return c; });
     this.phase = 'course'; this.departReel = Date.now();
     this.evt(null, 'La course est lancée !', 'course'); this.onPhase?.();
   }

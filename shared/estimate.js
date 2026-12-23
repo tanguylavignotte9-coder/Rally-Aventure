@@ -7,7 +7,7 @@ import { clamp } from './rng.js';
 
 const G = M.G;
 /** Écart moyen constaté entre ce calcul et la conduite réelle (fautes, trafic, trajectoire imparfaite). */
-export const CALAGE = 1.085;
+export const CALAGE = 1;
 
 export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0, etat = null, vraieMeteo = false, maintenant = null } = {}) {
   racingLine(route);

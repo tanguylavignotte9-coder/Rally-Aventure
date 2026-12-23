@@ -45,5 +45,6 @@ Pendant la course, **le PC doit rester allumé et ne pas se mettre en veille**. 
 | `npm test` | tests automatiques |
 | `npm run sim -- 1` | simule une course complète (graine 1) en une à deux minutes |
 | `npm run sim -- 1 206.3` | seulement les 206 premiers kilomètres |
+| `node tools/telemetrie.js 3 60` | mesure la qualité de conduite sur 60 km (graine 3) |
 
 Les choix de conception sont dans `CLAUDE.md`.

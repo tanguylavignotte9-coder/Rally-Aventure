@@ -69,6 +69,18 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .sects{display:flex;gap:4px;overflow:auto;padding-bottom:6px}.sects button{flex:none;min-width:44px;padding:4px 8px;font-size:14px}.sects button[aria-pressed=true]{background:var(--or);color:#1b1402;font-weight:700}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
 
+.parcours{display:grid;gap:34px}.parcours>div{min-width:0}.parcours h2{margin-bottom:12px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:center;margin-bottom:18px}.hero h1{font-size:46px}.hero p{max-width:68ch}.hero h3{margin-bottom:12px}
+.chiffres{display:flex;flex-wrap:wrap;gap:14px 34px;margin:18px 0}.chiffres b{display:block;font:700 27px/1.1 var(--titre)}
+.camembert{display:flex;align-items:center;gap:16px;width:max-content;max-width:100%}.camembert svg{flex:none}.camembert ul{list-style:none;margin:0;padding:0;font-size:14px;display:grid;gap:2px}.camembert i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px}
+.duo .camembert{margin:12px 0}
+.etapes{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px}.etape-carte{display:flex;gap:14px;align-items:center;text-align:left;background:var(--panneau);padding:12px 14px}.etape-carte>span{display:grid;gap:2px;min-width:0}.etape-carte b{font:700 17px/1.15 var(--titre)}
+
+/* Portail de connexion */
+#portail{position:fixed;inset:0;z-index:40;background:var(--fond);display:grid;place-content:center;justify-items:center;gap:22px;overflow:auto;padding:20px}#portail>.marque{font-size:44px}#portail .marque b{display:inline!important}
+#portail form{width:min(420px,calc(100vw - 32px));padding:22px;display:grid;gap:4px}#portail .segment{margin-bottom:16px}#portail h1{font-size:28px}#portail label{display:grid;gap:4px;margin:8px 0}#portail input{min-height:44px;font-size:16px}#portail .fort{min-height:46px;margin-top:8px}
+#portail .erreur{color:var(--grave);min-height:1.45em;margin:0}#portail .avis{border-left:4px solid var(--alerte);padding-left:10px}
+
 /* Direct */
 #vue-direct canvas.scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .hud{position:absolute;z-index:2}
@@ -95,6 +107,7 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
  body{font-size:15px}#barre{height:46px;padding:0 10px;gap:8px}.marque{font-size:16px}#statut{font-size:12.5px;text-align:right}
  #onglets{position:fixed;left:0;right:0;bottom:0;height:56px;padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box;background:var(--panneau);z-index:20;border-top:1px solid var(--trait)}#onglets button{flex:1;padding:0 4px;font-size:15px}#onglets button[aria-current=true]{box-shadow:inset 0 4px var(--or)}
  main{margin-bottom:calc(56px + env(safe-area-inset-bottom))}.defile{padding:16px 12px 40px}
+ .hero{grid-template-columns:minmax(0,1fr);gap:16px}.hero h1{font-size:33px}.etapes{grid-template-columns:minmax(0,1fr)}#portail>.marque{font-size:34px}
  .ligneopt{grid-template-columns:1fr}.ligneopt p{grid-column:1}.cartes{grid-template-columns:1fr}
  .tour{width:176px;left:8px;top:8px;max-height:44%}.tour button{font-size:12.5px;min-height:28px;gap:5px}.tour .ec{font-size:11.5px}
  .synthe{left:8px;right:8px;bottom:8px;max-width:none}.synthe .id{flex:1;padding:6px 10px;min-width:0}.synthe .id b{font-size:17px}.synthe .id span{display:block;font-size:12px}.synthe .ped{display:none}.synthe .kmh{min-width:72px;padding:6px 10px}
