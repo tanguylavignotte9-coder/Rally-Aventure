@@ -12,12 +12,19 @@ export class Tele {
   constructor(canvas, app, surImage) {
     this.app = app; this.canvas = canvas; this.surImage = surImage; const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760; this.q = { mobile, ombres: true };
     this.r = new T.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap; this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.02; this.ech = Math.min(devicePixelRatio || 1, mobile ? 1.6 : 1.75);
+    this.q.env = this.reflets();
     this.cam = new T.PerspectiveCamera(45, 1, 0.25, 26000); this.mode = 'auto'; this.cible = null; this.sujet = null; this.snaps = []; this.fps = 60; this.orbite = { a: 2.4, h: 0.3, d: 9 }; this.lookL = new T.Vector3(); this.position = new T.Vector3();
     app.on('instantane', (b) => this.recevoir(b)); this.nouvelle(); this.gestes(); this.boucle = this.boucle.bind(this);
   }
+  /** Environnement réfléchi par la peinture, les vitres et l'eau : ciel clair, horizon lumineux, sol sableux. */
+  reflets() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); for (const [k, v] of [[0, '#4d86bd'], [0.36, '#a9cbe0'], [0.49, '#fbf6e8'], [0.51, '#a58d6c'], [0.7, '#6d5a45'], [1, '#40352a']]) g.addColorStop(k, v); x.fillStyle = g; x.fillRect(0, 0, 128, 64);
+    const s = x.createRadialGradient(40, 14, 0, 40, 14, 11); s.addColorStop(0, 'rgba(255,255,255,1)'); s.addColorStop(1, 'rgba(255,250,235,0)'); x.fillStyle = s; x.fillRect(0, 0, 128, 64);
+    const t = new T.CanvasTexture(c); t.mapping = T.EquirectangularReflectionMapping; t.colorSpace = T.SRGBColorSpace; const P = new T.PMREMGenerator(this.r), e = P.fromEquirectangular(t).texture; t.dispose(); P.dispose(); return e;
+  }
   nouvelle() {
     this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
-    this.phare = new T.SpotLight('#fff3d6', 0, 150, 0.6, 0.7, 1.1); this.scene.add(this.phare, this.phare.target);
+    this.phare = new T.SpotLight('#fff3d6', 0, 170, 0.52, 0.85, 0.55); this.scene.add(this.phare, this.phare.target);
   }
   demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
   arreter() { this.marche = false; if (this.son) this.basculerSon(); }
@@ -53,7 +60,7 @@ export class Tele {
     const pts = actifs.map(([id, p]) => { let n = Math.random() * 2.2; for (const [k, q] of actifs) if (k !== id) { const d = Math.abs(q.s - p.s); if (d < 180) n += 4 * (1 - d / 180); } const r = T_ ? T_.cl.findIndex((x) => x.id === id) : 5; n += r < 3 ? 1.4 - r * 0.3 : 0; if (id === this.app.meta.monId) n += 1.6; if (id === this.sujet) n -= 2; return [n, id]; }).sort((a, b) => b[0] - a[0]); return pts[0][1];
   }
   placerBord(p) {
-    const R = this.app.route, M = this.monde; let best = null; for (let k = 0; k < 10; k++) { const av = clamp(p.v * (2.6 + (k % 5) * 0.5), 26, 150), j = clamp(p.i + Math.round(av / STEP), 0, R.N - 1), c = k % 2 ? 1 : -1, d = c * (R.HW[j] + 4.2 + Math.random() * 6 + M.aire(j)), x = R.X[j] - Math.sin(R.TH[j]) * d, z = R.Z[j] + Math.cos(R.TH[j]) * d, sol = M.hauteur(x, z), y = Math.max(sol + 1.3 + Math.random() * 2.6, R.Y[j] + 1.1); let vis = 0; for (let q = p.i; q <= j + 6; q += 3) { const i = clamp(q, 0, R.N - 1); let ok = 1; for (const u of [0.3, 0.6, 0.85]) if (M.hauteur(lerp(x, R.X[i], u), lerp(z, R.Z[i], u)) > lerp(y, R.Y[i] + 1.2, u)) { ok = 0; break; } vis += ok; } vis /= (j + 6 - p.i) / 3 + 1; vis += Math.min(0.3, Math.abs(R.K[j]) * 8); if (!best || vis > best.vis) best = { vis, x, y, z, j }; } return best;
+    const R = this.app.route, M = this.monde; let best = null; for (let k = 0; k < 10; k++) { const av = clamp(p.v * (2.6 + (k % 5) * 0.5), 26, 150), j = clamp(p.i + Math.round(av / STEP), 0, R.N - 1), c = k % 2 ? 1 : -1, d = c * (R.HW[j] + 4.2 + Math.random() * 6 + M.aire(j)), x = R.X[j] - Math.sin(R.TH[j]) * d, z = R.Z[j] + Math.cos(R.TH[j]) * d, sol = M.hauteur(x, z), y = Math.max(sol + 1.3 + Math.random() * 2.6, R.Y[j] + 1.1); let vis = M.occupe(x, z) ? -0.6 : 0; for (let q = p.i; q <= j + 6; q += 3) { const i = clamp(q, 0, R.N - 1); let ok = 1; for (const u of [0.3, 0.6, 0.85]) if (M.hauteur(lerp(x, R.X[i], u), lerp(z, R.Z[i], u)) > lerp(y, R.Y[i] + 1.2, u)) { ok = 0; break; } vis += ok; } vis /= (j + 6 - p.i) / 3 + 1; vis += Math.min(0.3, Math.abs(R.K[j]) * 8); if (!best || vis > best.vis) best = { vis, x, y, z, j }; } return best;
   }
   camera(p, dt, now) {
     let m = this.mode; const auto = m === 'auto'; if (auto) { if (!this.plan || this.finPlan < now || this.planSujet !== this.sujet) { this.k = ((this.k ?? -1) + 1) % PLANS.length; this.plan = p.etat === 2 ? 'drone' : PLANS[this.k]; this.planSujet = this.sujet; this.finPlan = now + 8500 + Math.random() * 6500; this.coupe = true; } m = this.plan; }
@@ -62,7 +69,7 @@ export class Tele {
     if (m === 'bord' && !rap) { let b = this.pt; const loin = b && (p.s - b.j * STEP > 55 || Math.hypot(b.x - p.x, b.z - p.z) > 260); if (this.coupe || !b || loin) { b = this.pt = this.placerBord(p); this.coupe = true; } W.set(b.x, b.y, b.z); const d = W.distanceTo(L); fov = clamp((2 * Math.atan(5.2 / d) * 180) / Math.PI * 1.35, 9, 58); doux = 40; L.y += 0.1; }
     else if (m === 'heli') { const a = now * 0.00004 + 1, d = 46; W.set(p.x - fx * d * Math.cos(a) * 0.9 - fz * d * Math.sin(a), p.y + 24, p.z - fz * d * Math.cos(a) * 0.9 + fx * d * Math.sin(a)); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 11); L.x += fx * 5; L.z += fz * 5; fov = 32; doux = 2.6; }
     else if (m === 'drone') { const a = now * 0.0002, d = p.etat === 2 ? 11 : 17; W.set(p.x + Math.cos(a + p.th) * d, p.y + 4.6, p.z + Math.sin(a + p.th) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.4); fov = 46; doux = 4; }
-    else if (m === 'capot') { W.set(p.x - fx * 0.15, p.y + 1.98 + p.assiette, p.z - fz * 0.15); L.set(p.x + fx * 22, p.y + 1.1 + (p.pente + p.tangage * 0.5) * 22, p.z + fz * 22); fov = 66; doux = 60; }
+    else if (m === 'capot') { W.set(p.x + fx * 0.32, p.y + 1.94 + p.assiette, p.z + fz * 0.32); L.set(p.x + fx * 22, p.y + 1.1 + (p.pente + p.tangage * 0.5) * 22, p.z + fz * 22); fov = 66; doux = 60; }
     else if (m === 'libre') { const { a, h, d } = this.orbite; W.set(p.x + Math.cos(a) * Math.cos(h) * d, p.y + 0.8 + Math.sin(h) * d, p.z + Math.sin(a) * Math.cos(h) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 0.5); doux = 60; fov = 50; }
     else { const d = 8.6; W.set(p.x - Math.cos(p.th + p.ec * 0.45) * d, p.y + 2.9 - p.pente * d * 0.7, p.z - Math.sin(p.th + p.ec * 0.45) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.2); L.x += fx * 5; L.z += fz * 5; L.y += 0.4; fov = 54 + p.v * 0.24; doux = 9; }
     // Les positions de caméra sont suivies relativement à la voiture : aucun retard à grande vitesse
@@ -81,18 +88,20 @@ export class Tele {
       const s = this.choisir(L, now); if (s !== this.sujet) { this.sujet = s; this.coupe = true; } p = L.get(this.sujet);
     }
     if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, ec: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0 }); }
-    const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; M.maj(O.x, O.y, O.z, p.i, this.coupe); const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route.seed, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = 0; met.nuages *= 0.5; met.nuit = 0; } M.lumiere(met, dt);
+    const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; M.maj(O.x, O.y, O.z, p.i, this.coupe); const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route.seed, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = 0; met.humide = 0; met.nuages *= 0.5; met.nuit = 0; } M.lumiere(met, dt);
     if (L) for (const [id, q] of L) {
       let v = this.voitures.get(id); const loin = Math.abs(q.s - p.s); if (loin > 1500) { if (v) v.g.visible = false; continue; } if (!v) { v = new Voiture3D(app.meta.cars[id], this.q); this.voitures.set(id, v); this.scene.add(v.g); } v.g.visible = true;
       q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); q.roulis = clamp(q.ay * 0.011, -0.12, 0.12) + 0.012 * noise1(q.s / 4, 3); q.tangage = clamp(q.ax * 0.008, -0.07, 0.06) + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RO[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
-      v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position);
+      v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position); const lav = app.route.bivouacs.reduce((m, b) => (b.s < q.s ? b.s : m), 0); v.salir((q.s - lav) / 1000, app.route.SF[q.i], met.humide);
+      if (loin < 250 && q.v > 3 && M.gue(q.s)) for (let k = 0; k < (this.q.mobile ? 2 : 6); k++) { const c = k & 1 ? 1 : -1, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x + fx * 1.2 - fz * c, q.y + 0.2, q.z + fz * 1.2 + fx * c, fx * q.v * 0.5 - fz * c * 4, 2.2 + Math.random() * 2.4, fz * q.v * 0.5 + fx * c * 4, 0.45, 0.8, 5, 0.3); }
       if (id === this.sujet) Object.assign(p, q);
       const surf = app.route.SF[q.i]; if (q.pou > 0.05 && loin < 700 && q.v > 4) { v.reste = (v.reste || 0) + dt * q.pou * (this.q.mobile ? 20 : 44) * (0.5 + q.v / 40) * (1 + q.glisse * 3); while (v.reste > 1) { v.reste--; const c = Math.random() < 0.5 ? 1 : -1, r = Math.random() * dt * q.v, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x - fx * (1.6 + r) - fz * c * 0.85, q.y + 0.25, q.z - fz * (1.6 + r) + fx * c * 0.85, fx * q.v * 0.22 - fz * c * 1.2, 0.7 + Math.random() * 1.5, fz * q.v * 0.22 + fx * c * 1.2, 0.9 + Math.random() * 0.9, 2 + Math.random() * 2.8, surf, 0.17 + 0.25 * q.pou); } }
       if (met.humide > 0.4 && q.v > 8 && loin < 200 && Math.random() < dt * 26) this.dust.emettre(q.x - Math.cos(q.psi) * 1.7, q.y + 0.3, q.z - Math.sin(q.psi) * 1.7, Math.cos(q.psi) * q.v * 0.4, 1.6, Math.sin(q.psi) * q.v * 0.4, 0.45, 0.7, 5, 0.22);
     }
     p.assiette ??= 0; p.tangage ??= 0; this.camera(p, dt, now); this.cam.updateProjectionMatrix();
     const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, (met.vent - 0.3) * 1.6); this.pluie.maj(dt, this.cam.position, met.pluie);
-    this.phare.intensity = met.nuit > 0.15 ? 170 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
+    this.phare.intensity = met.nuit > 0.15 ? 26 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
+    M.animer(dt, now, p, !!L && met.nuit < 0.6 && p.etat === 1 && this.plan !== 'heli' && this.mode !== 'heli' && !this.q.mobile);
     this.monde.dome.position.copy(this.cam.position); if (this.son && p) this.son.maj(p, this.mode === 'capot' ? 2 : this.cam.position.length());
     this.r.render(this.scene, this.cam); if (this.sujet !== null) this.surImage(p); this.pret = true;
   }

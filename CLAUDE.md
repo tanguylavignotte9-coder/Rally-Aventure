@@ -19,4 +19,5 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - `shared/` : code commun serveur + navigateur (tracé, modèle, estimation, physique). Pas d'API Node ici.
 - `server/` : HTTP + WebSocket, déroulé de la course. Le serveur fait autorité.
 - `client/` : Three.js sans étape de build.
+- `client/scene/` : `formes.js` (géométrie, végétation), `ouvrages.js` (bâtiments, animaux, lieux de vie par biome), `monde.js` (terrain, route, pose du décor), `voitures.js`, `tele.js` (caméras). Le décor reste toujours hors de la chaussée (`Monde.libre`) et n'influe pas sur la physique.
 - `npm test` ; `npm run sim` simule une course complète en accéléré.
