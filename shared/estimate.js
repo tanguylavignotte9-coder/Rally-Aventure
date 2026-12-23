@@ -4,6 +4,7 @@ import { STEP, racingLine } from './route.js';
 import { meteo, prevision } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
+import { INCIDENTS } from './regles.js';
 
 const G = M.G;
 /** Écart moyen constaté entre ce calcul et la conduite réelle (fautes, trafic, trajectoire imparfaite). */
@@ -53,15 +54,15 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
         const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * f.masse * G)), 0, 1);
         M.user(f, e, al, pr, si, RO[j], c, vm, u, load, dt);
         pc += M.risqueCrevaison(e, al, pr, si, RO[j], vm) * ds;
-        if (e.fuel <= 0) { e.fuel = 80; t += 2700; pannes++; alertes.push({ niveau: 3, s: j * STEP, txt: `Panne sèche vers le km ${Math.round((j * STEP) / 1000)} : 45 min perdues. Prévois un plein plus tôt.` }); }
+        if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ niveau: 3, s: j * STEP, txt: `Panne sèche vers le km ${Math.round((j * STEP) / 1000)} : ${INCIDENTS.panne.base / 60} min perdues. Prévois un plein plus tôt.` }); }
         t += dt * CALAGE; v = vn; uMax = Math.max(uMax, u);
       }
     }
     // Temps perdu en moyenne aux bifurcations mal lues
-    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += (0.13 * g.diff * (1 + 1.3 * e.fatigue ** 2 + 0.4 * c.nuit)) / f.nav ** 1.8;
+    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += M.risqueErreur(f, e.fatigue, c.nuit, g.diff);
     erreurs += pn; t += pn * 130;
     const tc = pc * 270; t += tc; crevaisons += pc;
-    for (const o of M.ORGANES) if (e.dmg[o.id] >= 0.985) { e.dmg[o.id] = 0.6; t += 2700 / f.rep; pannes++; alertes.push({ niveau: 3, s: q.s1, txt: `${o.nom} hors service dans le secteur ${q.i + 1}. Répare plus tôt ou réduis l’allure.` }); }
+    for (const o of M.ORGANES) if (e.dmg[o.id] >= 0.985) { e.dmg[o.id] = 0.6; t += INCIDENTS.panne.base / f.rep; pannes++; alertes.push({ niveau: 3, s: q.s1, txt: `${o.nom} hors service dans le secteur ${q.i + 1}. Répare plus tôt ou réduis l’allure.` }); }
     vmoy = (q.s1 - Math.max(q.s0, s0)) / (t - tDeb);
     if (e.usure > 0.88) alertes.push({ niveau: 2, s: q.s1, txt: `Pneus à bout (${Math.round(e.usure * 100)} %) en fin de secteur ${q.i + 1}.` });
     if (e.fatigue > 0.85) alertes.push({ niveau: 2, s: q.s1, txt: `Pilote épuisé en fin de secteur ${q.i + 1} : fautes probables.` });

@@ -8,10 +8,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Race } from './race.js';
+import { COURSE } from '../shared/regles.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FCONF = path.join(RACINE, 'config.json');
-const conf = { port: 8080, codeAdmin: crypto.randomBytes(4).toString('hex'), heureDepart: '18:00', longueurKm: 1650 };
+const conf = { port: 8080, codeAdmin: crypto.randomBytes(4).toString('hex'), heureDepart: COURSE.heureDepart, longueurKm: COURSE.longueurKm };
 if (fs.existsSync(FCONF)) Object.assign(conf, JSON.parse(fs.readFileSync(FCONF, 'utf8')));
 else fs.writeFileSync(FCONF, JSON.stringify(conf, null, 2));
 if (process.env.PORT) conf.port = +process.env.PORT;
@@ -123,7 +124,7 @@ setInterval(() => {
   const now = performance.now(), dt = (now - avant) / 1000; avant = now;
   race.avancer(dt);
   if (race.phase === 'course' && now >= envoi) {
-    envoi = Math.max(envoi + 1000 / 30, now - 20); // 30 envois par seconde en moyenne, même si l'horloge du système est grossière
+    envoi = Math.max(envoi + 1000 / COURSE.envois, now - 20); // cadence tenue en moyenne, même si l'horloge du système est grossière
     const b = race.instantane(); for (const c of clients) if (c.readyState === 1 && c.bufferedAmount < 65536) c.send(b); }
 }, 8);
 setInterval(() => {

@@ -1,11 +1,12 @@
 // Matériel, équipages, budget. Les coûts sont en k€.
 import { clamp } from './rng.js';
+import { RESERVE } from './regles.js';
 
 export const BUDGET = 1000;
 
 export const VEHICULES = [
   { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 250, kw: 158, masse: 1090, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.12, res: 170, conso: 0.96, robust: 0.9, larg: 1.75,
-    desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais plafonné à 140 km/h.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
+    desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
   { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 340, kw: 272, masse: 1530, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.17, res: 320, conso: 1.04, robust: 1, larg: 2.05,
     desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses'], moins: ['Motricité en côte, sable et boue'] },
   { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 390, kw: 262, masse: 1840, cda: 1.3, vmax: 46, mot: 4, emp: 2.8, travel: 1, res: 340, conso: 1.08, robust: 1.08, larg: 2.0,
@@ -14,32 +15,39 @@ export const VEHICULES = [
     desc: 'Puissant et increvable, mais lourd et gourmand. Fait pour attaquer longtemps.', plus: ['Puissance', 'Très robuste'], moins: ['Lourd dans les virages', 'Consommation'] },
 ];
 
+// Les descriptions ne contiennent aucun chiffre : `effets` les écrit à partir des vraies valeurs.
 const opt = (id, nom, cout, desc, e = {}) => ({ id, nom, cout, desc, ...e });
+const EFFETS = { kw: 'puissance', usure: 'usure du moteur', conso: 'consommation', travel: 'débattement', grip: 'adhérence', robust: 'résistance aux chocs', res: 'capacité', rep: 'vitesse de réparation en route' };
+/** Effets chiffrés d'une option, prêts à afficher. */
+export function effets(o) {
+  const l = []; for (const k in EFFETS) { const p = Math.round(((o[k] ?? 1) - 1) * 1000) / 10; if (p) l.push(`${EFFETS[k]} ${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`); }
+  if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.kg) l.push(`+${o.kg} kg`);
+  return l.join(', ');
+}
 export const OPTIONS = {
   moteur: { nom: 'Préparation moteur', choix: [
-    opt('fiable', 'Endurance', 0, 'Moins de puissance (−7 %), use 30 % moins vite.', { kw: 0.93, usure: 0.7, conso: 0.96 }),
+    opt('fiable', 'Endurance', 0, 'Moins puissant, mais dure plus longtemps.', { kw: 0.93, usure: 0.7, conso: 0.96 }),
     opt('standard', 'Standard', 30, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
-    opt('course', 'Course', 90, '+9 % de puissance, mais use 40 % plus vite et boit davantage.', { kw: 1.09, usure: 1.4, conso: 1.07 }) ] },
+    opt('course', 'Course', 90, 'Plus puissant, mais s’use plus vite et boit davantage.', { kw: 1.09, usure: 1.4, conso: 1.07 }) ] },
   suspension: { nom: 'Suspension', choix: [
     opt('route', 'Ferme', 20, 'Plus d’adhérence en virage, mais tape sur les chemins cassants.', { travel: 0.92, grip: 1.035 }),
     opt('mixte', 'Mixte', 40, 'Compromis.', { travel: 1, grip: 1 }),
     opt('raid', 'Grand raid', 100, 'Avale les trous et protège la mécanique. Un peu molle en virage.', { travel: 1.13, grip: 0.985 }) ] },
   protection: { nom: 'Protections', choix: [
     opt('legere', 'Légères', 0, 'Aucun poids en plus.', { kg: 0, robust: 1 }),
-    opt('blindee', 'Renforcées', 45, '+70 kg, réduit nettement les dégâts des chocs.', { kg: 70, robust: 1.3 }) ] },
+    opt('blindee', 'Renforcées', 45, 'Réduit nettement les dégâts des chocs.', { kg: 70, robust: 1.3 }) ] },
   reservoir: { nom: 'Réservoir', choix: [
     opt('court', 'Standard', 0, 'Capacité d’origine.', { res: 1, kg: 0 }),
-    opt('long', 'Longue distance', 40, '+35 % de capacité : permet de sauter un bivouac. +25 kg.', { res: 1.35, kg: 25 }) ] },
+    opt('long', 'Longue distance', 40, 'Permet de sauter un bivouac.', { res: 1.35, kg: 25 }) ] },
   phares: { nom: 'Éclairage', choix: [
     opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 27 }),
     opt('rampe', 'Rampe LED', 40, 'Rouler correctement la nuit.', { nuit: 33 }),
     opt('laser', 'Laser longue portée', 85, 'La nuit ne ralentit presque plus.', { nuit: 41 }) ] },
   pieces: { nom: 'Pièces embarquées', choix: [
     opt('mini', 'Trousse légère', 0, 'Réparations en bord de route très lentes.', { rep: 0.6, kg: 0 }),
-    opt('kit', 'Kit raid', 30, 'Réparations correctes. +35 kg.', { rep: 1, kg: 35 }),
-    opt('atelier', 'Atelier mobile', 65, 'Réparations rapides partout. +80 kg.', { rep: 1.5, kg: 80 }) ] },
+    opt('kit', 'Kit raid', 30, 'Réparations correctes en bord de route.', { rep: 1, kg: 35 }),
+    opt('atelier', 'Atelier mobile', 65, 'Réparations rapides partout.', { rep: 1.5, kg: 80 }) ] },
 };
-export const PNEU_TRAIN_COUT = 14, PNEU_TRAIN_KG = 24; // kg par roue de secours
 
 // Coefficients par surface : sable, gravier, roche, terre, terre dure, goudron
 export const PNEUS = [
@@ -76,14 +84,14 @@ export function nettoyerSetup(x = {}) {
   for (const k of CLES_OPTIONS) o[k] = id(OPTIONS[k].choix, x[k], d[k]);
   o.pilote = id(PILOTES, x.pilote, d.pilote); o.copilote = id(COPILOTES, x.copilote, d.copilote);
   o.pneuDepart = id(PNEUS, x.pneuDepart, d.pneuDepart);
-  o.secours = clamp(Math.round(+x.secours || 0), 0, 3);
-  o.stock = {}; for (const p of PNEUS) o.stock[p.id] = clamp(Math.round(+(x.stock?.[p.id] ?? d.stock[p.id]) || 0), 0, 12);
+  o.secours = clamp(Math.round(+x.secours || 0), 0, RESERVE.secoursMax);
+  o.stock = {}; for (const p of PNEUS) o.stock[p.id] = clamp(Math.round(+(x.stock?.[p.id] ?? d.stock[p.id]) || 0), 0, RESERVE.trainsMax);
   return o;
 }
 export function coutSetup(s) {
-  let c = find(VEHICULES, s.vehicule).cout + find(PILOTES, s.pilote).cout + find(COPILOTES, s.copilote).cout + s.secours * 8;
+  let c = find(VEHICULES, s.vehicule).cout + find(PILOTES, s.pilote).cout + find(COPILOTES, s.copilote).cout + s.secours * RESERVE.secoursCout;
   for (const k of CLES_OPTIONS) c += find(OPTIONS[k].choix, s[k]).cout;
-  for (const p of PNEUS) c += (s.stock[p.id] || 0) * PNEU_TRAIN_COUT;
+  for (const p of PNEUS) c += (s.stock[p.id] || 0) * RESERVE.trainCout;
   return c;
 }
 
@@ -94,7 +102,7 @@ export function fiche(setup) {
   const pil = find(PILOTES, setup.pilote), cop = find(COPILOTES, setup.copilote);
   return {
     v, pil, cop, type: v.id,
-    kw: v.kw * o.moteur.kw, masse: v.masse + 170 + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * PNEU_TRAIN_KG,
+    kw: v.kw * o.moteur.kw, masse: v.masse + 170 + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * RESERVE.secoursKg,
     cda: v.cda, vmax: v.vmax, mot: v.mot, L: v.emp, a: v.emp * (v.mot === 2 ? 0.56 : 0.5), h: 0.72, larg: v.larg, long: v.emp + 1.35,
     travel: v.travel * o.suspension.travel, grip: o.suspension.grip,
     res: Math.round(v.res * o.reservoir.res), conso: v.conso * o.moteur.conso,

@@ -2,6 +2,7 @@
 import { h, toast, duree, minutes, heure, pc, bulle } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
+import { COURSE, RESERVE, BORNES } from '/shared/regles.js';
 import { estimer, planConseille } from '/shared/estimate.js';
 import { prevision } from '/shared/weather.js';
 import { grapheEtat, melangeSurfaces, boutonsAllure } from './graphes.js';
@@ -12,7 +13,7 @@ export function vuePreparer(el, app) {
   let setup, plan, style = 'equilibre', couleur = '#e63946', equipe = '', est = null, minuteur = 0, modifie = false, conseils = null, travail = 0, ouvert = false;
   const gauche = h('div'), resume = h('aside'); el.append(h('div.large.prep', {}, gauche, resume));
   const enCourse = () => app.meta.phase !== 'inscription', route = () => app.route, cle = () => `prep-${app.meta.seed}`;
-  const secteurActuel = () => (app.moi ? Math.min(23, Math.floor(app.moi.s / route().secteurs[0].s1)) : -1);
+  const secteurActuel = () => (app.moi ? Math.min(route().secteurs.length - 1, Math.floor(app.moi.s / route().secteurs[0].s1)) : -1);
 
   function charger() {
     const i = app.meta.inscription; let b = null; try { b = JSON.parse(localStorage.getItem(cle())); } catch { /* brouillon illisible */ }
@@ -35,17 +36,18 @@ export function vuePreparer(el, app) {
 
   // ---- Colonne de gauche ----
   const choix = (x, actif, prix, clic, extra) => h('button.choix', { type: 'button', 'aria-pressed': actif, onclick: clic }, h('div.t', {}, h('span', {}, x.nom), h('span.prix', {}, `${prix} k€`)), h('p', {}, x.desc), extra);
-  const etape = (n, t, note, ...c) => h('section.etape', {}, h('header', {}, h('h2', {}, n ? `${n}. ${t}` : t), note && h('span.muet', {}, note)), ...c);
+  const AIDE = { Voiture: 'voitures', Équipement: 'equipement', Équipage: 'equipage', Pneus: 'pneus', 'Plan de course': 'consignes' };
+  const etape = (n, t, note, ...c) => h('section.etape', {}, h('header', {}, h('h2', {}, n ? `${n}. ${t}` : t), note && h('span.muet', {}, note), h('button.discret.aide-wiki.pousse', { type: 'button', onclick: () => app.wiki(AIDE[t]), 'aria-label': `${t} : ouvrir le wiki` }, 'En savoir plus')), ...c);
 
   function dessiner() {
     if (!app.route || !setup) return; const y = el.scrollTop, bl = [];
     if (!enCourse()) {
-      bl.push(h('div', { style: 'margin-bottom:26px' }, h('h2', { style: 'font-size:34px' }, `${route().depart} → ${route().arrivee}`), h('p.muet', {}, `${Math.round(route().total / 1000)} km, environ 24 h de course. Tout est déjà rempli avec un choix raisonnable : ajuste ce que tu veux, puis inscris-toi.`)));
+      bl.push(h('div', { style: 'margin-bottom:26px' }, h('h2', { style: 'font-size:34px' }, `${route().depart} → ${route().arrivee}`), h('p.muet', {}, `${Math.round(route().total / 1000)} km, environ ${COURSE.dureeVisee} h de course. Tout est déjà rempli avec un choix raisonnable : ajuste ce que tu veux, puis inscris-toi.`)));
       bl.push(etape(1, 'Voiture', null, h('div.cartes', {}, C.VEHICULES.map((v) => choix(v, setup.vehicule === v.id, v.cout, () => { setup.vehicule = v.id; change(); }, [h('p', {}, `${v.type} · ${Math.round(v.kw * 1.36)} ch · ${v.masse} kg · ${Math.round(v.vmax * 3.6)} km/h`), h('ul', {}, v.plus.map((t) => h('li.plus', {}, t)), v.moins.map((t) => h('li.moins', {}, t)))])))));
-      bl.push(etape(2, 'Équipement', null, C.CLES_OPTIONS.map((k) => { const o = C.OPTIONS[k], a = o.choix.find((c) => c.id === setup[k]); return h('div.ligneopt', {}, h('b', {}, o.nom), h('div.segment', { role: 'group', 'aria-label': o.nom }, o.choix.map((c) => h('button', { type: 'button', 'aria-pressed': c === a, onclick: () => { setup[k] = c.id; change(); } }, `${c.nom}${c.cout ? ` · ${c.cout}` : ''}`))), h('p', {}, a.desc)); }),
-        h('div.ligneopt', {}, h('b', {}, 'Roues de secours'), compteur(setup.secours, 0, 3, (v) => { setup.secours = v; change(); }), h('p', {}, '8 k€ et 24 kg pièce. Sans roue de secours, une crevaison coûte environ 13 min au lieu de 4. Elles sont remplacées à chaque arrêt au bivouac.'))));
+      bl.push(etape(2, 'Équipement', null, C.CLES_OPTIONS.map((k) => { const o = C.OPTIONS[k], a = o.choix.find((c) => c.id === setup[k]); return h('div.ligneopt', {}, h('b', {}, o.nom), h('div.segment', { role: 'group', 'aria-label': o.nom }, o.choix.map((c) => h('button', { type: 'button', 'aria-pressed': c === a, onclick: () => { setup[k] = c.id; change(); } }, `${c.nom}${c.cout ? ` · ${c.cout}` : ''}`))), h('p', {}, a.desc, C.effets(a) && ` Effets : ${C.effets(a)}.`)); }),
+        h('div.ligneopt', {}, h('b', {}, 'Roues de secours'), compteur(setup.secours, 0, RESERVE.secoursMax, (v) => { setup.secours = v; change(); }), h('p', {}, `${RESERVE.secoursCout} k€ et ${RESERVE.secoursKg} kg pièce. Sans roue de secours, une crevaison coûte environ ${minutes(M.dureeIncident('meche', C.fiche(setup)))} au lieu de ${minutes(M.dureeIncident('crevaison', C.fiche(setup)))}. Elles sont remplacées à chaque arrêt au bivouac.`))));
       bl.push(etape(3, 'Équipage', null, h('h3', { style: 'margin:0 0 8px' }, 'Pilote'), h('div.cartes', {}, C.PILOTES.map((p) => choix(p, setup.pilote === p.id, p.cout, () => { setup.pilote = p.id; change(); }))), h('h3', { style: 'margin:16px 0 8px' }, 'Copilote'), h('div.cartes', {}, C.COPILOTES.map((p) => choix(p, setup.copilote === p.id, p.cout, () => { setup.copilote = p.id; change(); })))));
-      bl.push(etape(4, 'Pneus', `${C.PNEU_TRAIN_COUT} k€ le train de rechange, à monter aux bivouacs`, h('div.panneau', {}, C.PNEUS.map((p) => h('div.ligneopt', {}, h('b', {}, p.nom), h('div.rang', {}, compteur(setup.stock[p.id], 0, 9, (v) => { setup.stock[p.id] = v; change(); }), h('label.rang', {}, h('input', { type: 'radio', name: 'pd', checked: setup.pneuDepart === p.id, onchange: () => { setup.pneuDepart = p.id; change(); }, style: 'min-height:0;width:18px;height:18px' }), 'monté au départ')), h('p', {}, p.desc))))));
+      bl.push(etape(4, 'Pneus', `${RESERVE.trainCout} k€ le train de rechange, à monter aux bivouacs`, h('div.panneau', {}, C.PNEUS.map((p) => h('div.ligneopt', {}, h('b', {}, p.nom), h('div.rang', {}, compteur(setup.stock[p.id], 0, RESERVE.trainsMax, (v) => { setup.stock[p.id] = v; change(); }), h('label.rang', {}, h('input', { type: 'radio', name: 'pd', checked: setup.pneuDepart === p.id, onchange: () => { setup.pneuDepart = p.id; change(); }, style: 'min-height:0;width:18px;height:18px' }), 'monté au départ')), h('p', {}, p.desc))))));
     } else if (!app.moi) { gauche.replaceChildren(h('h2', {}, 'La course est partie'), h('p.muet', {}, 'Tu n’es pas inscrit à celle-ci. Suis-la en direct ou étudie le parcours : les inscriptions rouvriront pour la prochaine.')); resume.hidden = true; return; }
     resume.hidden = false;
     bl.push(etape(enCourse() ? 0 : 5, 'Plan de course', enCourse() ? 'Modifie ce qui reste à parcourir, puis transmets.' : 'Choisis un style : le plan complet se remplit.',
@@ -57,7 +59,7 @@ export function vuePreparer(el, app) {
   function regles() {
     const r = plan.regles, L = (nom, k, min, max, aide) => { const b = h('b', {}, `${r[k]} %`); return h('div.ligneopt', {}, h('b', {}, nom), h('div.rang', {}, h('input', { type: 'range', min, max, step: 5, value: String(r[k]), 'aria-label': nom, style: 'flex:1', oninput: (e) => { r[k] = +e.target.value; b.textContent = `${r[k]} %`; change(false); } }), b), h('p', {}, aide)); };
     return h('div.panneau', {}, h('h3', {}, 'Consignes automatiques'), h('p.muet.petit', {}, 'L’équipage les applique aux bivouacs réglés sur « Auto », même quand tu n’es pas là.'),
-      L('Changer les pneus à', 'pneus', 20, 100, 'Usure à partir de laquelle on remplace le train.'), L('Réparer à', 'reparer', 10, 100, 'Dégâts de l’organe le plus abîmé.'), L('Se reposer à', 'repos', 20, 100, 'Fatigue du pilote. Le repos se fait pendant les réparations.'), L('Arrêt d’urgence à', 'urgence', 60, 100, 'Au-delà, réparation immédiate au bord du chemin.'),
+      L('Changer les pneus à', 'pneus', ...BORNES.pneus, 'Usure à partir de laquelle on remplace le train.'), L('Réparer à', 'reparer', ...BORNES.reparer, 'Dégâts de l’organe le plus abîmé.'), L('Se reposer à', 'repos', ...BORNES.repos, 'Fatigue du pilote. Le repos se fait pendant les réparations.'), L('Arrêt d’urgence à', 'urgence', ...BORNES.urgence, 'Au-delà, réparation immédiate au bord du chemin.'),
       h('div.ligneopt', {}, h('b', {}, 'Voiture plus rapide derrière'), h('div.segment', {}, [['fairplay', 'Laisser passer vite'], ['defendre', 'Défendre']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': r.duel === k, onclick: () => { r.duel = k; change(); } }, n))), h('p', {}, r.duel === 'fairplay' ? 'Moins de temps et de risques perdus en bagarre.' : 'Le pilote garde sa trajectoire bien plus longtemps, avec plus de risque de contact.')));
   }
   const sel = (v, opts, f, off, nom) => h('select', { disabled: off, 'aria-label': nom, onchange: (e) => { f(e.target.value); change(); } }, opts.map(([k, n]) => h('option', { value: String(k), selected: String(k) === String(v) }, n)));
@@ -86,7 +88,7 @@ export function vuePreparer(el, app) {
   // ---- Colonne de droite ----
   function dessinerResume() {
     if (!setup) return; const cout = C.coutSetup(setup), reste = C.BUDGET - cout, f = C.fiche(setup), inscrit = !!app.meta.inscription, out = [];
-    if (!enCourse()) out.push(h('div.panneau', {}, h('div.rang', {}, h('h3', {}, 'Budget'), h('b.pousse', { style: reste < 0 ? 'color:var(--grave)' : '' }, reste < 0 ? `Dépassé de ${-reste} k€` : `Reste ${reste} k€`)), h('div.barre', { style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, cout / 10)}%;${reste < 0 ? 'background:var(--grave)' : ''}` }))));
+    if (!enCourse()) out.push(h('div.panneau', {}, h('div.rang', {}, h('h3', {}, 'Budget'), h('b.pousse', { style: reste < 0 ? 'color:var(--grave)' : '' }, reste < 0 ? `Dépassé de ${-reste} k€` : `Reste ${reste} k€`)), h('div.barre', { style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, (100 * cout) / C.BUDGET)}%;${reste < 0 ? 'background:var(--grave)' : ''}` }))));
     if (est) {
       const al = est.alertes.filter((a, i, l) => l.findIndex((b) => b.txt === a.txt) === i).sort((a, b) => b.niveau - a.niveau), hd = app.heureDepart(), arr = hd + est.total / 3600;
       out.push(h('div.panneau', {}, h('span.muet', {}, enCourse() ? 'Temps total prévu à l’arrivée' : 'Temps de course estimé'), h('div.gros', {}, duree(est.course)), h('div.stats', { style: 'margin:14px 0' }, ...[[`${heure(arr)}${arr >= 48 ? ' (J+2)' : arr >= 24 ? ' (J+1)' : ''}`, 'arrivée'], [duree(est.tempsArret), `à l’arrêt, ${est.arrets.length} bivouac${est.arrets.length > 1 ? 's' : ''}`], [est.crevaisons.toFixed(1).replace('.', ','), 'crevaisons probables'], [`${Math.round(((route().total - (app.moi?.s ?? 0)) / 1000 / (est.total - (enCourse() ? app.T : 0))) * 3600)} km/h`, 'moyenne avec arrêts']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
@@ -100,7 +102,7 @@ export function vuePreparer(el, app) {
       out.push(h('div.panneau', {}, h('div.rang', {}, nom, h('input', { type: 'color', value: couleur, 'aria-label': 'Couleur de la voiture', onchange: (e) => { couleur = e.target.value; } })),
         h('div.rang', { style: 'margin-top:12px' }, h('button.fort', { style: 'flex:1', disabled: reste < 0, onclick: inscrire }, reste < 0 ? 'Budget dépassé' : inscrit ? (modifie ? 'Enregistrer les changements' : 'Mettre à jour l’inscription') : 'S’inscrire à la course'), inscrit && h('button.discret', { onclick: () => app.envoyer({ t: 'desinscrire' }) }, 'Se retirer')),
         inscrit && h('p.petit', {}, modifie ? '▲ Changements non enregistrés.' : '✔ Inscription enregistrée. Modifiable jusqu’au départ.')));
-      if (app.meta.inscrits.length) out.push(h('div.panneau', {}, h('h3', {}, 'Au départ'), app.meta.inscrits.map((i) => h('div.rang', { style: 'margin-top:6px' }, h('i', { style: `width:12px;height:12px;border-radius:3px;background:${i.couleur}` }), i.equipe, i.equipe !== i.joueur && h('span.muet', {}, i.joueur))), h('p.petit.muet', {}, 'Dix équipes gérées par l’ordinateur complètent la grille.')));
+      if (app.meta.inscrits.length) out.push(h('div.panneau', {}, h('h3', {}, 'Au départ'), app.meta.inscrits.map((i) => h('div.rang', { style: 'margin-top:6px' }, h('i', { style: `width:12px;height:12px;border-radius:3px;background:${i.couleur}` }), i.equipe, i.equipe !== i.joueur && h('span.muet', {}, i.joueur))), h('p.petit.muet', {}, `${COURSE.bots} équipes gérées par l’ordinateur complètent la grille.`)));
     }
     resume.replaceChildren(...out);
   }

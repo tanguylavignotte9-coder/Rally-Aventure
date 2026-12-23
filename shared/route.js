@@ -1,6 +1,7 @@
 // Génération du parcours : tracé, relief, surfaces, roadbook. Tout découle de la graine.
 // Le tracé avance toujours vers l'est (x croissant) : il ne se recoupe jamais.
 import { sin, cos, exp, pow } from './exact.js'; // jamais Math.sin, Math.cos, Math.exp ni ** ici : ils varient d'un navigateur à l'autre
+import { COURSE } from './regles.js';
 import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 
 export const STEP = 5; // m entre deux points du tracé
@@ -34,7 +35,7 @@ export const NB_SECTEURS = 24, SECTEURS_PAR_ETAPE = 3;
 const LIEUX_A = ['Aïn', 'Oued', 'Bir', 'Ksar', 'Djebel', 'Erg', 'Tizi', 'Hassi', 'Dar', 'Tin'];
 const LIEUX_B = ['Zerka', 'Tamlalt', 'Mellouk', 'Sahli', 'Ouzra', 'Khamsin', 'Adrar', 'Nefza', 'Taghit', 'Rhamra', 'Ifri', 'Assouf', 'Belma', 'Izri', 'Fadna', 'Guemra', 'Tarfa', 'Zagour'];
 
-export function buildRoute(seed, longueurKm = 1650) {
+export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
   const R = rng(seed);
   const N = Math.round((longueurKm * 1000) / STEP) + 1;
   const total = (N - 1) * STEP;
@@ -163,8 +164,8 @@ export function buildRoute(seed, longueurKm = 1650) {
   return route;
 }
 
-const DANGERS = [['Langue de sable', 'Bosse', 'Ornières'], ['Ornières', 'Saignée', 'Gué'], ['Marche rocheuse', 'Cailloux', 'Saignée'], ['Éboulis', 'Saignée', 'Pont étroit'], ['Gué', 'Marche', 'Galets'], ['Nids-de-poule', 'Bord affaissé'], ['Ornières', 'Gué', 'Saignée'], ['Racines', 'Ornières', 'Gué'], ['Nids-de-poule', 'Ralentisseur', 'Passage à gué']];
-const FORMES = {
+export const DANGERS = [['Langue de sable', 'Bosse', 'Ornières'], ['Ornières', 'Saignée', 'Gué'], ['Marche rocheuse', 'Cailloux', 'Saignée'], ['Éboulis', 'Saignée', 'Pont étroit'], ['Gué', 'Marche', 'Galets'], ['Nids-de-poule', 'Bord affaissé'], ['Ornières', 'Gué', 'Saignée'], ['Racines', 'Ornières', 'Gué'], ['Nids-de-poule', 'Ralentisseur', 'Passage à gué']];
+export const FORMES = {
   'Langue de sable': { f: 'sable', n: [3, 6] }, Bosse: { f: 'bosse', n: [2, 2] }, Ralentisseur: { f: 'bosse', n: [1, 1] }, Saignée: { f: 'saignee', n: [1, 1] }, Marche: { f: 'marche', n: [2, 2] }, 'Marche rocheuse': { f: 'marche', n: [2, 3] },
   Racines: { f: 'racines', n: [2, 4] }, Gué: { f: 'gue', n: [2, 5] }, 'Passage à gué': { f: 'gue', n: [2, 4] }, 'Pont étroit': { f: 'pont', n: [3, 5] },
   Ornières: { f: 'ornieres', n: [5, 12], cote: 1 }, 'Nids-de-poule': { f: 'nids', n: [3, 8], cote: 1 }, 'Bord affaissé': { f: 'affaisse', n: [3, 7], cote: 1 }, Éboulis: { f: 'pierres', n: [3, 6], cote: 1 }, Cailloux: { f: 'pierres', n: [3, 7], cote: 1 }, Galets: { f: 'pierres', n: [3, 7], cote: 1 },

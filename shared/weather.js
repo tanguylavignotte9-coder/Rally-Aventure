@@ -1,5 +1,6 @@
 // Météo : pluie, température, vent, jour/nuit, en fonction du kilomètre et de l'heure locale.
 import { noise2, noise1, smooth, clamp } from './rng.js';
+import { SOLEIL } from './regles.js';
 
 /** heure : heure locale décimale depuis minuit du jour de départ (peut dépasser 24). */
 export function meteo(seed, s, heure, out = {}) {
@@ -9,9 +10,8 @@ export function meteo(seed, s, heure, out = {}) {
   const avant = noise2(km / 160, (heure - 0.7) / 5, seed + 71) * 0.75 + noise2(km / 55, (heure - 0.7) / 1.7, seed + 72) * 0.35;
   out.humide = Math.max(out.pluie, smooth(0.3, 0.72, avant) * 0.8);
   out.nuages = clamp(0.5 + n, 0, 1);
-  // Soleil : lever 6 h, coucher 20 h
-  out.soleil = Math.sin(((h24 - 6) / 14) * Math.PI) * (h24 > 5 && h24 < 21 ? 1 : -1);
-  if (h24 <= 5 || h24 >= 21) out.soleil = -0.5;
+  out.soleil = Math.sin(((h24 - SOLEIL.lever) / (SOLEIL.coucher - SOLEIL.lever)) * Math.PI) * (h24 > SOLEIL.lever - 1 && h24 < SOLEIL.coucher + 1 ? 1 : -1);
+  if (h24 <= SOLEIL.lever - 1 || h24 >= SOLEIL.coucher + 1) out.soleil = -0.5;
   out.nuit = 1 - smooth(-0.12, 0.16, out.soleil);
   out.temp = 22 + 10 * noise1(km / 300, seed + 73) + 11 * Math.sin(((h24 - 9.5) / 24) * 2 * Math.PI) - 8 * out.humide;
   out.vent = 0.5 + 0.5 * noise2(km / 90, heure / 3, seed + 74);

@@ -117,3 +117,15 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
  .apercu{left:8px;right:8px;bottom:8px}#toasts{bottom:140px}.notes li{grid-template-columns:58px 38px 1fr}
 }
 @media (prefers-reduced-motion:no-preference){.barre i{transition:width .3s}}
+
+/* Wiki */
+.wiki{display:grid;grid-template-columns:250px minmax(0,1fr);gap:34px;align-items:start}
+.wiki aside{position:sticky;top:0;max-height:calc(100vh - 90px);overflow:auto;padding:3px;display:grid;gap:10px}.wiki aside select{display:none}.wiki aside input{width:100%}
+.wiki nav h3{margin:14px 0 4px;font-size:15px;color:var(--encre2)}.wiki nav button{display:block;width:100%;text-align:left;background:none;border-color:transparent;padding:5px 10px;min-height:34px}
+.wiki nav button:hover{background:var(--panneau)}.wiki nav button[aria-current=page]{background:var(--panneau2);box-shadow:inset 3px 0 var(--or);font-weight:600}
+.wiki article{min-width:0;font-size:16px;line-height:1.55}.wiki article>p,.wiki article>ul,.wiki article>ol{max-width:72ch}.wiki h1{font-size:40px}.wiki h2{margin:30px 0 10px}
+.wiki ul,.wiki ol{padding-left:22px;margin:6px 0}.wiki li{margin:5px 0}
+.wiki .tablewrap{margin:12px 0;max-height:none;width:max-content;max-width:100%}.wiki td.nombre{white-space:nowrap}.wiki tbody th{color:var(--encre);font-size:14px;border-top:1px solid var(--trait);background:var(--panneau);position:sticky;left:0;top:auto}
+.wiki thead th{vertical-align:bottom}.wiki td.haut{color:var(--or);font-weight:700}.wiki .retenir{background:var(--panneau);border-radius:var(--r);padding:12px 16px}.wiki .voir{margin-top:26px}
+.aide-wiki{min-height:32px;padding:2px 10px;font-size:13px}
+@media (max-width:760px){.wiki{grid-template-columns:minmax(0,1fr);gap:16px}.wiki aside{position:static;max-height:none;padding:0}.wiki aside select{display:block;width:100%;min-height:44px}.wiki aside input{min-height:44px;font-size:16px}.wiki nav:not(.cherche){display:none}.wiki h1{font-size:31px}.wiki tbody th{max-width:130px}}

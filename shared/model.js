@@ -3,6 +3,7 @@
 import { SURFACES } from './route.js';
 import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
+import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER } from './regles.js';
 
 export const G = 9.81;
 
@@ -108,13 +109,13 @@ export function risqueCrevaison(e, al, pr, si, ro, v) {
 // ---- Arrêts ----
 /** Durées en secondes. Le mécano travaille pendant que l'équipage dort : on compte le plus long des deux. */
 export function dureeArret(f, e, op) {
-  const essence = op.litres > 0 ? 40 + op.litres / 1.1 : 0;
-  const pneus = op.pneu >= 0 ? 260 : 0;
+  const essence = op.litres > 0 ? SERVICE.essence + op.litres / SERVICE.litresParSeconde : 0;
+  const pneus = op.pneu >= 0 ? SERVICE.pneus : 0;
   let rep = 0;
   for (const o of ORGANES) rep += Math.max(0, e.dmg[o.id] - (op.cible?.[o.id] ?? 1));
-  const reparation = (rep * 2300) / (0.45 + 0.55 * f.meca);
+  const reparation = (rep * SERVICE.parDegat) / (0.45 + 0.55 * f.meca);
   const repos = (op.repos || 0) * 60;
-  return { essence, pneus, reparation, repos, total: 90 + essence + Math.max(pneus + reparation, repos) };
+  return { essence, pneus, reparation, repos, total: SERVICE.base + essence + Math.max(pneus + reparation, repos) };
 }
 export function appliquerArret(f, e, op) {
   if (op.litres > 0) e.fuel = Math.min(f.res, e.fuel + op.litres);
@@ -124,11 +125,25 @@ export function appliquerArret(f, e, op) {
   } else if (e.creve || e.secours < f.secours) { e.creve = 0; e.secours = f.secours; }
   if (op.cible) for (const o of ORGANES) e.dmg[o.id] = Math.min(e.dmg[o.id], op.cible[o.id] ?? 1);
   const min = op.repos || 0;
-  e.fatigue *= Math.exp(-min / 75);
+  e.fatigue *= Math.exp(-min / REPOS.constante);
 }
+/** Durée d'un arrêt au bord du chemin. `hasard` rend un nombre de 0 à 1 ; par défaut, durée moyenne. */
+export function dureeIncident(genre, f, { dmg = {}, hasard = () => 0.5 } = {}) {
+  const I = INCIDENTS[genre], al = VARIATION.min + VARIATION.alea * hasard(), aide = 0.5 + 0.5 * f.meca;
+  switch (genre) {
+    case 'crevaison': return (I.base * al) / aide;
+    case 'meche': return (I.base * al) / f.rep;
+    case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep / f.meca) * al; }
+    case 'erreur': return I.base + I.alea * hasard();
+    case 'enlise': return (I.base + I.alea * hasard()) / aide;
+    default: return I.base;
+  }
+}
+/** Probabilité de rater une bifurcation de difficulté `diff` (0 à 1). */
+export const risqueErreur = (f, fatigue, nuit, diff) => (0.13 * diff * (1 + 1.3 * fatigue ** 2 + 0.4 * nuit)) / f.nav ** 1.8;
 
 // ---- Plan de course ----
-export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90 };
+export { REGLES_DEFAUT };
 
 export function planDefaut(route, al = 2) {
   return {
@@ -152,7 +167,7 @@ export function nettoyerPlan(route, p) {
     };
   });
   const r = p?.regles ?? {};
-  d.regles = { pneus: n(r.pneus, 20, 100, 65), reparer: n(r.reparer, 10, 100, 45), repos: n(r.repos, 20, 100, 60), urgence: n(r.urgence, 60, 100, 90), duel: un(r.duel, ['fairplay', 'defendre'], 'fairplay') };
+  d.regles = { duel: un(r.duel, Object.keys(CEDER), REGLES_DEFAUT.duel) }; for (const k in BORNES) d.regles[k] = n(r[k], ...BORNES[k], REGLES_DEFAUT[k]);
   return d;
 }
 
@@ -213,6 +228,6 @@ export function decisionBivouac(route, plan, f, e, b, hum = 0) {
   else if (p.reparer === 'rapide') op.cible = cible(0.35, 0.25);
   else if (p.reparer === 'auto' && doitRep) op.cible = cible(Math.max(0.15, r.reparer / 100 - 0.2), 0.08);
   const reste = route.total - s;
-  if (p.repos === 'auto') { if (doitRepos) op.repos = reste < 250e3 ? 20 : e.fatigue > 0.75 ? 75 : 55; } else op.repos = p.repos;
+  if (p.repos === 'auto') { if (doitRepos) op.repos = reste < 250e3 ? REPOS.court : e.fatigue > 0.75 ? REPOS.long : REPOS.normal; } else op.repos = p.repos;
   return op;
 }

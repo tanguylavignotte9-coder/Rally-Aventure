@@ -4,7 +4,8 @@ import { h, toast, duree, heure } from '/util.js';
 import { vueParcours } from '/ui/parcours.js';
 import { vuePreparer } from '/ui/preparer.js';
 import { vueDirect } from '/ui/direct.js';
-import { vueAide } from '/ui/aide.js';
+import { vueWiki } from '/ui/wiki.js';
+import { COURSE } from '/shared/regles.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
 globalThis.app = app;
@@ -16,7 +17,7 @@ app.heureCourse = () => app.meta.heureDepart + (app.T || 0) / 3600;
 app.heureDepart = () => { if (app.meta.phase !== 'inscription') return app.meta.heureDepart; const d = new Date(app.meta.departPrevu); return d.getHours() + d.getMinutes() / 60; };
 
 const $ = (id) => document.getElementById(id);
-const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], aide: ['Aide', vueAide] };
+const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], wiki: ['Wiki', vueWiki] };
 const vues = {};
 app.aller = (n) => {
   app.vue = n;
@@ -24,7 +25,7 @@ app.aller = (n) => {
   dessinerOnglets(); vues[n]?.montrer?.(); for (const k in vues) if (k !== n) vues[k]?.cacher?.();
 };
 function dessinerOnglets() {
-  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', 'aide'];
+  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', 'wiki'];
   $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? 'Stratégie' : VUES[k][0])));
 }
 
@@ -97,7 +98,7 @@ $('compte').onclick = () => {
   d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
     ...(m.admin ? [
       m.phase === 'inscription' && h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant'))),
-      h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...[1, 5, 20, 60].map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),
+      h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...COURSE.vitesses.map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),
       h('p', { style: 'margin-top:18px' }, h('button', { onclick: () => { if (confirm('Abandonner la course en cours et créer un nouveau parcours ?')) { adm({ cmd: 'nouvelle' }); d.close(); } } }, 'Nouveau parcours'))]
       : [h('p.muet', {}, 'Le code s’affiche dans la fenêtre du serveur.'), h('div.rang', {}, code, h('button', { onclick: () => { adm({ cmd: 'code', code: code.value }); d.close(); } }, 'Valider'))]),
     h('p', { style: 'margin-top:20px' }, h('button.discret', { onclick: () => d.close() }, 'Fermer')));

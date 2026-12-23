@@ -119,3 +119,35 @@ test('même route sur toutes les machines : aucun calcul dépendant du moteur Ja
   for (let x = -30; x < 30; x += 0.37) { assert.ok(Math.abs(E.sin(x) - Math.sin(x)) < 1e-14 && Math.abs(E.cos(x) - Math.cos(x)) < 1e-14); assert.ok(Math.abs(E.exp(x) / Math.exp(x) - 1) < 1e-13); if (x > 0) assert.ok(Math.abs(E.pow(x, 1.7) / x ** 1.7 - 1) < 1e-13); }
   assert.equal(empreinte(racingLine(buildRoute(1, 100))), 1828034796); // à mettre à jour quand la génération du parcours change
 });
+
+test('wiki : aucun chiffre écrit à la main, tout le contenu du jeu y est, et il suit les règles', async () => {
+  const { readFileSync } = await import('node:fs'), W = await import('../shared/wiki.js'), C = await import('../shared/catalog.js'), RT = await import('../shared/route.js'), X = await import('../shared/regles.js');
+  // Textes du fichier, sans les expressions ${…} : ni chiffre, ni nombre en toutes lettres
+  const src = readFileSync(new URL('../shared/wiki.js', import.meta.url), 'utf8'), textes = [];
+  (function lire(i, fin) {
+    for (; i < src.length && src[i] !== fin; i++) {
+      const c = src[i];
+      if (c === '/' && src[i + 1] === '/') { while (src[i] !== '\n') i++; } else if (c === '/' && src[i + 1] === '*') i = src.indexOf('*/', i) + 1;
+      else if (c === '/' && src[i - 1] === '(') { while (src[++i] !== '/') if (src[i] === '\\') i++; }
+      else if (c === '{') i = lire(i + 1, '}');
+      else if (c === "'" || c === '`') { let t = ''; for (i++; src[i] !== c; i++) { if (src[i] === '\\') { i += src[i + 1] === 'u' ? 5 : 1; } else if (c === '`' && src[i] === '$' && src[i + 1] === '{') i = lire(i + 2, '}'); else t += src[i]; } textes.push(t); }
+    }
+    return i;
+  })(0);
+  assert.ok(textes.length > 300, 'lecture des textes');
+  for (const t of textes.filter((t) => !t.startsWith('./'))) assert.ok(!/\d|\b(trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|cinquante|soixante|cent)\b/i.test(t), `chiffre en dur dans le wiki : « ${t} »`);
+  const P = W.pages({ route }), tout = P.map(W.texte).join(' '), ids = P.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length); for (const p of P) for (const v of p.voir) assert.ok(ids.includes(v), `lien ${v}`);
+  assert.ok(!/undefined|NaN|Infinity|null/.test(tout), tout.match(/.{40}(undefined|NaN|Infinity|null).{20}/)?.[0]);
+  for (const x of [...C.VEHICULES, ...C.PNEUS, ...C.PILOTES, ...C.COPILOTES, ...C.CLES_OPTIONS.flatMap((k) => [C.OPTIONS[k], ...C.OPTIONS[k].choix]), ...RT.SURFACES, ...RT.BIOMES, ...M.ALLURES, ...M.PRESSIONS, ...M.ORGANES]) assert.ok(tout.includes(x.nom), `${x.nom} manque au wiki`);
+  for (const [n, F] of Object.entries(RT.FORMES)) assert.ok(tout.includes(n) && W.FORME_CONSEIL[F.f], n); for (const c of X.CAUSES.slice(1)) assert.ok(W.CAUSE_CONSEIL[c], c);
+  // Changer une règle change le wiki
+  const lire = (id) => W.texte(W.pages({ route }).find((p) => p.id === id)), essai = (o, k, v, id, attendu) => { const a = o[k]; o[k] = v; try { assert.match(lire(id), attendu); } finally { o[k] = a; } };
+  essai(C.VEHICULES[0], 'cout', 777, 'voitures', /777 k€/); essai(X.INCIDENTS.panne, 'base', 7260, 'incidents', /2 h 01/); essai(X.COURSE, 'ecartDepart', 77, 'deroulement', /toutes les 77 secondes/); essai(C.OPTIONS.moteur.choix[2], 'kw', 1.33, 'equipement', /puissance \+33 %/); essai(M.PRESSIONS[0], 'vmax', 20, 'pneus', /72 km\/h/);
+});
+
+test('plusieurs voitures qui s’arrêtent au même endroit trouvent chacune une place et repartent', () => {
+  const cars = [0, 1, 2].map((i) => voiture(i, SETUP_DEFAUT)), faits = new Set();
+  const R = rouler(cars, () => { for (const c of cars) if (!faits.has(c) && c.s > 700) { faits.add(c); c.demande = 'repos'; } return cars.every((c) => c.s > 3000); }, 2400);
+  assert.equal(R.evts.filter((e) => /pause/.test(e[1])).length, 3); assert.ok(cars.every((c) => c.s > 3000), 'toutes reparties'); assert.ok(R.evts.filter((e) => /planté/.test(e[1])).length === 0, 'aucune plantée');
+});

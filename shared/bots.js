@@ -1,6 +1,7 @@
 // Équipes gérées par l'ordinateur : mêmes règles et même budget que les joueurs.
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from './catalog.js';
 import { planConseille } from './estimate.js';
+import { RESERVE } from './regles.js';
 
 export const NOMS_BOTS = ['Écurie Sirius', 'Team Khamsin', 'Garage du Port', 'Atlas Racing', 'Les Fennecs', 'Borealis Raid', 'Scuderia Vento', 'Équipe Mistral', 'Outback Union', 'Rallye Club 63', 'Dune & Fils', 'Cobalt Motorsport'];
 export const COULEURS = ['#e63946', '#2a9df4', '#f4a62a', '#3fb56b', '#b45cd6', '#f2f2ee', '#22c1c3', '#ff7ab6', '#c9d62f', '#5a6cff', '#ff6b35', '#8d99ae', '#111827'];
@@ -15,7 +16,7 @@ const G = [
 ];
 export function setupBot(n, rand) {
   const s = nettoyerSetup({ ...G[n % G.length], reservoir: rand() < 0.4 ? 'long' : 'court' });
-  while (coutSetup(s) + 14 <= BUDGET) s.stock[rand() < 0.6 ? 'mixte' : 'dur']++;
+  while (coutSetup(s) + RESERVE.trainCout <= BUDGET) s.stock[rand() < 0.6 ? 'mixte' : 'dur']++;
   while (coutSetup(s) > BUDGET) { const k = Object.keys(s.stock).sort((a, b) => s.stock[b] - s.stock[a])[0]; if (!s.stock[k]) break; s.stock[k]--; }
   return s;
 }

@@ -4,10 +4,9 @@ import { STEP, rugosite, dangerEn, reliefDanger } from './route.js';
 import { clamp, noise1 } from './rng.js';
 import { meteo } from './weather.js';
 import * as M from './model.js';
+import { COURSE, INCIDENTS, CEDER, REPOS } from './regles.js';
 
-const G = M.G, NP = 64, DT = 0.02;
-/** Raisons de lever le pied, affichées aux joueurs. */
-export const CAUSES = ['', 'virage', 'danger', 'chemin cassant', 'bosse', 'trafic', 'visibilité', 'arrêt'];
+const G = M.G, NP = 64, DT = COURSE.pas;
 const VOIES = [2, -2, 0.95, -0.95, 0.5, -0.5]; // ±2 : la trajectoire idéale décalée d'une largeur de voiture ; les autres : fraction de la largeur du chemin
 export const HORS_COURSE = { attente: 1, fini: 1 };
 
@@ -105,43 +104,46 @@ export class Car {
     // Bifurcations : une mauvaise lecture oblige à faire demi-tour
     while (this.navI < route.nav.length && route.nav[this.navI].s < this.s) {
       const g = route.nav[this.navI++];
-      if (!this.stop && this.rand() < (0.13 * g.diff * (1 + 1.3 * e.fatigue ** 2 + 0.4 * this.c.nuit)) / this.f.nav ** 1.8) this.arreterIci(R, 'erreur', 60);
+      if (!this.stop && this.rand() < M.risqueErreur(this.f, e.fatigue, this.c.nuit, g.diff)) this.arreterIci(R, 'erreur', 60);
     }
   }
 
   arreterIci(R, genre, dist) {
     const lim = R.route.total - 200; if (this.s + dist > lim) return;
-    const l = Math.max(dist, this.vx * this.vx / 5 + 15); this.stop = { s: this.s + l, genre, l: Math.min(65, l - 16) };
+    const l = Math.max(dist, this.vx * this.vx / 5 + 15); let s = this.s + l, r = Math.min(65, l - 16); // r : longueur pour se ranger
+    // Place déjà prise au bord du chemin : on se gare juste après, une fois la voiture arrêtée dépassée
+    const garees = R.cars.filter((o) => o !== this && (o.etat === 'arret' ? !o.op.aire : o.stop && !o.stop.aire)).map((o) => (o.etat === 'arret' ? o.s : o.stop.s)).sort((a, b) => a - b);
+    for (const p of garees) if (p > s - r - 14 && p < s + 14) { s = Math.max(s, p + 30); r = Math.min(r, 16); }
+    this.stop = { s: Math.min(s, lim), genre, l: r };
   }
 
   commencerArret(R) {
-    const st = this.stop, e = this.e, f = this.f, al = 0.85 + 0.3 * this.rand();
-    let dur = 30, txt = '';
+    const st = this.stop, e = this.e, f = this.f;
+    let dur = st.genre === 'bivouac' ? 0 : M.dureeIncident(st.genre, f, { dmg: e.dmg, hasard: this.rand }), txt = '';
     if (st.genre === 'bivouac') {
       const det = M.dureeArret(f, e, st.op); dur = det.total;
       const l = []; if (st.op.litres > 0) l.push('essence'); if (st.op.pneu >= 0) l.push('pneus'); if (det.reparation) l.push('réparations'); if (st.op.repos) l.push(`repos ${st.op.repos} min`);
       txt = `s’arrête au bivouac ${st.nom} (${l.join(', ') || 'contrôle'})`;
-    } else if (st.genre === 'crevaison') { dur = (210 * al) / (0.5 + 0.5 * f.meca); txt = 'change une roue au bord du chemin'; }
-    else if (st.genre === 'meche') { dur = (800 * al) / f.rep; txt = 'répare un pneu à la mèche, plus de roue de secours'; }
-    else if (st.genre === 'mecanique') { dur = this.dureeMeca() * al; txt = 'répare la mécanique au bord du chemin'; }
-    else if (st.genre === 'panne') { dur = 2700; txt = 'est en panne sèche et attend l’assistance'; }
-    else if (st.genre === 'erreur') { dur = 45 + 130 * this.rand(); txt = 'se trompe de chemin et doit faire demi-tour'; }
-    else if (st.genre === 'enlise') { dur = (150 + 200 * this.rand()) / (0.5 + 0.5 * f.meca); txt = 'est planté et sort les plaques'; }
-    else if (st.genre === 'repos') { dur = 1200; txt = 'fait une pause de 20 minutes'; }
+    } else if (st.genre === 'crevaison') txt = 'change une roue au bord du chemin';
+    else if (st.genre === 'meche') txt = 'répare un pneu à la mèche, plus de roue de secours';
+    else if (st.genre === 'mecanique') txt = 'répare la mécanique au bord du chemin';
+    else if (st.genre === 'panne') txt = 'est en panne sèche et attend l’assistance';
+    else if (st.genre === 'erreur') txt = 'se trompe de chemin et doit faire demi-tour';
+    else if (st.genre === 'enlise') txt = 'est planté et sort les plaques';
+    else if (st.genre === 'repos') txt = `fait une pause de ${Math.round(dur / 60)} minutes`;
     this.etat = 'arret'; this.op = { ...st, debut: R.t, dur }; this.finOp = R.t + dur; this.stop = null; this.bloque = null;
     this.noter(R, txt, st.genre === 'bivouac' || st.genre === 'repos' ? 'arret' : 'incident');
   }
-  dureeMeca() { let t = 0; for (const o of M.ORGANES) t += Math.max(0, this.e.dmg[o.id] - 0.45); return 300 + (t * 4200) / this.f.rep / this.f.meca; }
 
   repartir(R) {
     const g = this.op.genre, e = this.e;
     if (g === 'bivouac') M.appliquerArret(this.f, e, this.op.op);
     else if (g === 'crevaison') { e.creve = 0; e.secours--; e.usure *= 0.8; }
     else if (g === 'meche') e.creve = 0;
-    else if (g === 'mecanique') for (const o of M.ORGANES) e.dmg[o.id] = Math.min(e.dmg[o.id], 0.45);
+    else if (g === 'mecanique') for (const o of M.ORGANES) e.dmg[o.id] = Math.min(e.dmg[o.id], INCIDENTS.mecanique.cible);
     else if (g === 'enlise') this.placer(R, this.s, clamp(this.d, 1 - R.route.HW[this.i], R.route.HW[this.i] - 1));
-    else if (g === 'panne') e.fuel = Math.min(this.f.res, 80);
-    else if (g === 'repos') e.fatigue *= Math.exp(-20 / 75);
+    else if (g === 'panne') e.fuel = Math.min(this.f.res, INCIDENTS.panne.litres);
+    else if (g === 'repos') e.fatigue *= Math.exp(-INCIDENTS.repos.base / 60 / REPOS.constante);
     this.aide = R.t + 25; // on pousse pour repartir
     this.etat = 'course'; this.op = null; this.tPlan = 0; this.pH = 0; this.tr = null; this.tBloque = 0; this.tTravers = 0;
     if (g === 'bivouac') this.noter(R, 'quitte le bivouac', 'info');
@@ -246,7 +248,7 @@ export class Car {
       const fidele = R.t - this.tVoie < 1.5 ? 0.7 : 0.15; let bt = best.t - (this.voie === 0 ? fidele : 0); // on ne change pas d'avis toutes les secondes
       this.vLibre = V[Math.min(H - 1, 4)];
       this.bloque = best.bl?.car ?? null;
-      if ((best.bl || this.voie !== 0 || sg.some((o) => Math.abs(o.s - this.s) < 14)) && !this.stop) for (const w of VOIES) {
+      if ((best.bl || this.voie !== 0 || sg.some((o) => Math.abs(o.s - this.s) < 14))) for (const w of VOIES) { // même avec un arrêt prévu : il peut y avoir une voiture garée avant
         const q = this.essai(R, w, tD, tV, H, al, pr, sg), t = q.t - (w === this.voie ? fidele : 0) + 0.05;
         if (t < bt) { bt = t; voie = w; tr = this.essaiTr; D.set(tD); V.set(tV); best = q; }
       }
@@ -258,7 +260,7 @@ export class Car {
     const o = this.derriere;
     if (o && this.s - o.s < 38 && o.bloque === this && !this.stop) {
       this.tSuivi += 0.2;
-      if (this.tSuivi > (this.plan.regles.duel === 'defendre' ? 100 : 14)) { this.cede = R.t + 14; this.tSuivi = 0; }
+      if (this.tSuivi > CEDER[this.plan.regles.duel]) { this.cede = R.t + 14; this.tSuivi = 0; }
     } else this.tSuivi = Math.max(0, this.tSuivi - 0.1);
   }
 
@@ -314,7 +316,9 @@ export class Car {
     const decroche = Math.abs(derive - normale); if (decroche > 0.06 + 0.3 * meuble) a = clamp(a, -0.15 * prise, 0.25 * prise); // en glisse, un pied léger rend l'adhérence à l'arrière
     for (const o of this._sg ?? []) { // distance avec la voiture juste devant
       const O = o.car, g = O.s - this.s; if (g < 0.5 || g > 60) continue;
-      if (Math.abs(O.d - lire(this.pD, O.s)) > (f.larg + O.f.larg) / 2 + 0.25 && Math.abs(O.d - this.d) > (f.larg + O.f.larg) / 2 + 0.1) continue;
+      const place = (f.larg + O.f.larg) / 2, passe = Math.abs(O.d - lire(this.pD, O.s)) > place + 0.25;
+      if (passe && Math.abs(O.d - this.d) > place + 0.1) continue;
+      if (passe && v < 4 && O.vx < 1 && Math.abs(O.d - lire(this.pD, O.s - (f.long + O.f.long) / 2)) > place) continue; // au pas, on déboîte d'une voiture arrêtée au lieu de rester derrière
       const gap = Math.max(g - (f.long + O.f.long) / 2, 0.3), ec = v - O.vx, des = 2.2 + 0.3 * v + Math.max(0, (v * ec) / 7);
       a = Math.min(a, 3 * (1 - (des / gap) ** 2));
     }
