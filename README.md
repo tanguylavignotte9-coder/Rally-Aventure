@@ -25,7 +25,9 @@ Le fichier `config.json`, créé au premier lancement, contient le port, le code
 
 ## Inviter des amis avec Cloudflare
 
-Installer [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), puis dans une seconde fenêtre :
+**Sous Windows** : double-clique sur `Lancer-Tunnel-Cloudflare.bat`. Il télécharge l'outil de Cloudflare la première fois, démarre le jeu si besoin, puis affiche et copie le lien à envoyer. Aucun compte n'est nécessaire.
+
+À la main, avec [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installé :
 
 ```
 cloudflared tunnel --url http://localhost:8080
