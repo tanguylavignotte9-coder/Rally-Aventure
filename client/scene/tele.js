@@ -1,0 +1,99 @@
+// Retransmission : interpolation des positions, caméras et réalisation automatique.
+import * as T from 'three';
+import { Monde } from './monde.js';
+import { Voiture3D } from './voitures.js';
+import { Poussiere, Pluie, Son } from './effets.js';
+import { STEP } from '/shared/route.js';
+import { noise1, clamp, lerp } from '/shared/rng.js';
+import { meteo } from '/shared/weather.js';
+
+const PLANS = ['bord', 'heli', 'suivi', 'bord', 'drone', 'bord', 'capot', 'heli'];
+export class Tele {
+  constructor(canvas, app, surImage) {
+    this.app = app; this.canvas = canvas; this.surImage = surImage; const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760; this.q = { mobile, ombres: true };
+    this.r = new T.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap; this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.02; this.ech = Math.min(devicePixelRatio || 1, mobile ? 1.6 : 1.75);
+    this.cam = new T.PerspectiveCamera(45, 1, 0.25, 26000); this.mode = 'auto'; this.cible = null; this.sujet = null; this.snaps = []; this.fps = 60; this.orbite = { a: 2.4, h: 0.3, d: 9 }; this.lookL = new T.Vector3(); this.position = new T.Vector3();
+    app.on('instantane', (b) => this.recevoir(b)); this.nouvelle(); this.gestes(); this.boucle = this.boucle.bind(this);
+  }
+  nouvelle() {
+    this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
+    this.phare = new T.SpotLight('#fff3d6', 0, 150, 0.6, 0.7, 1.1); this.scene.add(this.phare, this.phare.target);
+  }
+  demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
+  arreter() { this.marche = false; if (this.son) this.basculerSon(); }
+  basculerSon() { if (this.son) { this.son.fermer(); this.son = null; } else this.son = new Son(); }
+  survolSuivant() { this.survol = Math.random() * (this.app.route.total - 5000) + 1000; this.coupe = true; }
+  interet(id) { this.vedette = { id, t: performance.now() }; }
+  gestes() {
+    const P = new Map(), c = this.canvas; c.addEventListener('pointerdown', (e) => { P.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId); }); const fin = (e) => P.delete(e.pointerId); c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin);
+    c.addEventListener('pointermove', (e) => { const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; if (P.size === 2) { const o = [...P].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(e.clientX - o[0], e.clientY - o[1]); this.orbite.d = clamp((this.orbite.d * a) / Math.max(b, 1), 4, 160); } else { this.orbite.a += dx * 0.007; this.orbite.h = clamp(this.orbite.h + dy * 0.005, 0.03, 1.45); } P.set(e.pointerId, [e.clientX, e.clientY]); });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.orbite.d = clamp(this.orbite.d * Math.exp(e.deltaY * 0.0011), 4, 160); }, { passive: false });
+  }
+
+  // ---- Positions reçues du serveur ----
+  recevoir(b) {
+    const v = new DataView(b); if (v.getUint8(0) !== 1) return; const S = { T: v.getFloat64(1, true), re: performance.now(), c: new Map() }, n = v.getUint8(9);
+    for (let i = 0, o = 10; i < n; i++, o += 21) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, d: v.getInt16(o + 7, true) / 1000, ec: v.getInt16(o + 9, true) / 10000, v: v.getUint16(o + 11, true) / 100, volant: v.getInt8(o + 13) / 100, comp: v.getInt8(o + 14) / 100, ax: v.getInt8(o + 15) / 8, ay: v.getInt8(o + 16) / 8, gaz: v.getUint8(o + 17) / 255, frein: v.getUint8(o + 18) / 255, glisse: v.getUint8(o + 19) / 200, pou: v.getUint8(o + 20) / 255 });
+    const d = this.snaps.at(-1); if (d && S.T <= d.T) return; this.snaps.push(S); if (this.snaps.length > 12) this.snaps.shift();
+  }
+  etatA(id, t) {
+    const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null; const u = A === B ? 1 : clamp((t - A.T) / (B.T - A.T), 0, 1.6), o = { etat: b.etat, fl: b.fl };
+    for (const k of ['s', 'd', 'ec', 'v', 'volant', 'comp', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou']) o[k] = a[k] + (b[k] - a[k]) * u; return this.poser(o);
+  }
+  poser(o) {
+    const R = this.app.route, i = clamp(Math.floor(o.s / STEP), 0, R.N - 2), u = o.s / STEP - i, th = R.TH[i] + (R.TH[i + 1] - R.TH[i]) * u; o.i = i; o.x = R.X[i] + (R.X[i + 1] - R.X[i]) * u - Math.sin(th) * o.d; o.z = R.Z[i] + (R.Z[i + 1] - R.Z[i]) * u + Math.cos(th) * o.d; o.y = R.Y[i] + (R.Y[i + 1] - R.Y[i]) * u; o.th = th; o.psi = th + o.ec;
+    const bord = Math.abs(o.d) - R.HW[i]; if (bord > 0 && !this.monde.aire(i)) o.y += 0.1 * Math.min(1, bord); o.pente = R.GR[i] + (R.GR[i + 1] - R.GR[i]) * u; return o;
+  }
+
+  // ---- Réalisation ----
+  choisir(L, now) {
+    if (this.cible !== null && L.has(this.cible)) return this.cible; const actifs = [...L].filter(([, p]) => p.etat === 1), T_ = this.app.live; if (!actifs.length) return this.app.meta.monId ?? [...L].find(([, p]) => p.etat !== 3)?.[0] ?? [...L.keys()][0];
+    if (this.vedette && now - this.vedette.t < 9000 && L.get(this.vedette.id)?.etat === 1) return this.vedette.id;
+    if (this.sujet !== null && this.finSujet > now && L.get(this.sujet)?.etat === 1) return this.sujet; this.finSujet = now + 26000 + Math.random() * 16000;
+    const pts = actifs.map(([id, p]) => { let n = Math.random() * 2.2; for (const [k, q] of actifs) if (k !== id) { const d = Math.abs(q.s - p.s); if (d < 180) n += 4 * (1 - d / 180); } const r = T_ ? T_.cl.findIndex((x) => x.id === id) : 5; n += r < 3 ? 1.4 - r * 0.3 : 0; if (id === this.app.meta.monId) n += 1.6; if (id === this.sujet) n -= 2; return [n, id]; }).sort((a, b) => b[0] - a[0]); return pts[0][1];
+  }
+  placerBord(p) {
+    const R = this.app.route, M = this.monde; let best = null; for (let k = 0; k < 10; k++) { const av = clamp(p.v * (2.6 + (k % 5) * 0.5), 26, 150), j = clamp(p.i + Math.round(av / STEP), 0, R.N - 1), c = k % 2 ? 1 : -1, d = c * (R.HW[j] + 4.2 + Math.random() * 6 + M.aire(j)), x = R.X[j] - Math.sin(R.TH[j]) * d, z = R.Z[j] + Math.cos(R.TH[j]) * d, sol = M.hauteur(x, z), y = Math.max(sol + 1.3 + Math.random() * 2.6, R.Y[j] + 1.1); let vis = 0; for (let q = p.i; q <= j + 6; q += 3) { const i = clamp(q, 0, R.N - 1); let ok = 1; for (const u of [0.3, 0.6, 0.85]) if (M.hauteur(lerp(x, R.X[i], u), lerp(z, R.Z[i], u)) > lerp(y, R.Y[i] + 1.2, u)) { ok = 0; break; } vis += ok; } vis /= (j + 6 - p.i) / 3 + 1; vis += Math.min(0.3, Math.abs(R.K[j]) * 8); if (!best || vis > best.vis) best = { vis, x, y, z, j }; } return best;
+  }
+  camera(p, dt, now) {
+    let m = this.mode; const auto = m === 'auto'; if (auto) { if (!this.plan || this.finPlan < now || this.planSujet !== this.sujet) { this.k = ((this.k ?? -1) + 1) % PLANS.length; this.plan = p.etat === 2 ? 'drone' : PLANS[this.k]; this.planSujet = this.sujet; this.finPlan = now + 8500 + Math.random() * 6500; this.coupe = true; } m = this.plan; }
+    if (this.dernierMode !== m) { this.coupe = true; this.dernierMode = m; }
+    const c = this.cam, M = this.monde, fx = Math.cos(p.psi), fz = Math.sin(p.psi), W = new T.Vector3(), L = new T.Vector3(p.x, p.y + 0.9, p.z), rap = this.app.meta.vitesse > 3; let fov = 45, doux = 6;
+    if (m === 'bord' && !rap) { let b = this.pt; const loin = b && (p.s - b.j * STEP > 55 || Math.hypot(b.x - p.x, b.z - p.z) > 260); if (this.coupe || !b || loin) { b = this.pt = this.placerBord(p); this.coupe = true; } W.set(b.x, b.y, b.z); const d = W.distanceTo(L); fov = clamp((2 * Math.atan(5.2 / d) * 180) / Math.PI * 1.35, 9, 58); doux = 40; L.y += 0.1; }
+    else if (m === 'heli') { const a = now * 0.00004 + 1, d = 46; W.set(p.x - fx * d * Math.cos(a) * 0.9 - fz * d * Math.sin(a), p.y + 24, p.z - fz * d * Math.cos(a) * 0.9 + fx * d * Math.sin(a)); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 11); L.x += fx * 5; L.z += fz * 5; fov = 32; doux = 2.6; }
+    else if (m === 'drone') { const a = now * 0.0002, d = p.etat === 2 ? 11 : 17; W.set(p.x + Math.cos(a + p.th) * d, p.y + 4.6, p.z + Math.sin(a + p.th) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.4); fov = 46; doux = 4; }
+    else if (m === 'capot') { W.set(p.x - fx * 0.15, p.y + 1.98 + p.assiette, p.z - fz * 0.15); L.set(p.x + fx * 22, p.y + 1.1 + (p.pente + p.tangage * 0.5) * 22, p.z + fz * 22); fov = 66; doux = 60; }
+    else if (m === 'libre') { const { a, h, d } = this.orbite; W.set(p.x + Math.cos(a) * Math.cos(h) * d, p.y + 0.8 + Math.sin(h) * d, p.z + Math.sin(a) * Math.cos(h) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 0.5); doux = 60; fov = 50; }
+    else { const d = 8.6; W.set(p.x - Math.cos(p.th + p.ec * 0.45) * d, p.y + 2.9 - p.pente * d * 0.7, p.z - Math.sin(p.th + p.ec * 0.45) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.2); L.x += fx * 5; L.z += fz * 5; L.y += 0.4; fov = 54 + p.v * 0.24; doux = 9; }
+    // Les positions de caméra sont suivies relativement à la voiture : aucun retard à grande vitesse
+    const rel = W.sub(new T.Vector3(p.x, p.y, p.z)), rl = L.sub(new T.Vector3(p.x, p.y, p.z)), k = this.coupe ? 1 : 1 - Math.exp(-doux * dt); this.position.lerp(rel, k); this.lookL.lerp(rl, k); c.position.copy(this.position); const tr = m === 'capot' ? p.v * 0.0005 : m === 'heli' ? 0.05 : 0; if (tr) c.position.y += Math.sin(now * 0.021) * tr + Math.sin(now * 0.0017) * tr; c.up.set(0, 1, 0); c.lookAt(this.lookL); c.fov = this.coupe ? fov : lerp(c.fov, fov, 1 - Math.exp(-5 * dt)); this.coupe = false;
+  }
+
+  boucle(now) {
+    if (!this.marche) return; requestAnimationFrame(this.boucle); const dt = Math.min(0.1, (now - this.avant) / 1000) || 0.016; this.avant = now; this.fps += (1 / dt - this.fps) * 0.03;
+    // Adaptation automatique de la finesse à la puissance de l'appareil
+    if (now - (this.tQ || 0) > 3500) { if (this.tQ) { const max = Math.min(devicePixelRatio || 1, this.q.mobile ? 1.6 : 1.75); if (this.fps < 34 && this.ech > 0.6) this.ech = Math.max(0.6, this.ech * 0.86); else if (this.fps > 57 && this.ech < max) this.ech = Math.min(max, this.ech * 1.08); } this.tQ = now; }
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; if (this.w !== w || this.h !== h || this.e !== this.ech) { this.w = w; this.h = h; this.e = this.ech; this.r.setPixelRatio(this.ech); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
+    const app = this.app, course = app.meta.phase !== 'inscription' && this.snaps.length; let p, L = null, vit = app.meta.vitesse || 1;
+    if (course) {
+      const S = this.snaps.at(-1), cible = S.T + ((now - S.re) / 1000) * vit - 0.24 * vit; if (this.tR === null || Math.abs(cible - this.tR) > 1.5 * vit) this.tR = cible; else this.tR += dt * vit + (cible - this.tR) * Math.min(1, dt * 1.6);
+      if (app.meta.phase === 'fin') this.tR = S.T; L = new Map(); for (const id of S.c.keys()) { const q = this.etatA(id, this.tR); if (q) L.set(id, q); }
+      const s = this.choisir(L, now); if (s !== this.sujet) { this.sujet = s; this.coupe = true; } p = L.get(this.sujet);
+    }
+    if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, ec: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0 }); }
+    const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; M.maj(O.x, O.y, O.z, p.i, this.coupe); const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route.seed, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = 0; met.nuages *= 0.5; met.nuit = 0; } M.lumiere(met, dt);
+    if (L) for (const [id, q] of L) {
+      let v = this.voitures.get(id); const loin = Math.abs(q.s - p.s); if (loin > 1500) { if (v) v.g.visible = false; continue; } if (!v) { v = new Voiture3D(app.meta.cars[id], this.q); this.voitures.set(id, v); this.scene.add(v.g); } v.g.visible = true;
+      q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); q.roulis = clamp(q.ay * 0.011, -0.12, 0.12) + 0.012 * noise1(q.s / 4, 3); q.tangage = clamp(q.ax * 0.008, -0.07, 0.06) + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RO[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
+      v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position);
+      if (id === this.sujet) Object.assign(p, q);
+      const surf = app.route.SF[q.i]; if (q.pou > 0.05 && loin < 700 && q.v > 4) { v.reste = (v.reste || 0) + dt * q.pou * (this.q.mobile ? 20 : 44) * (0.5 + q.v / 40) * (1 + q.glisse * 3); while (v.reste > 1) { v.reste--; const c = Math.random() < 0.5 ? 1 : -1, r = Math.random() * dt * q.v, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x - fx * (1.6 + r) - fz * c * 0.85, q.y + 0.25, q.z - fz * (1.6 + r) + fx * c * 0.85, fx * q.v * 0.22 - fz * c * 1.2, 0.7 + Math.random() * 1.5, fz * q.v * 0.22 + fx * c * 1.2, 0.9 + Math.random() * 0.9, 2 + Math.random() * 2.8, surf, 0.17 + 0.25 * q.pou); } }
+      if (met.humide > 0.4 && q.v > 8 && loin < 200 && Math.random() < dt * 26) this.dust.emettre(q.x - Math.cos(q.psi) * 1.7, q.y + 0.3, q.z - Math.sin(q.psi) * 1.7, Math.cos(q.psi) * q.v * 0.4, 1.6, Math.sin(q.psi) * q.v * 0.4, 0.45, 0.7, 5, 0.22);
+    }
+    p.assiette ??= 0; p.tangage ??= 0; this.camera(p, dt, now); this.cam.updateProjectionMatrix();
+    const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, (met.vent - 0.3) * 1.6); this.pluie.maj(dt, this.cam.position, met.pluie);
+    this.phare.intensity = met.nuit > 0.15 ? 170 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
+    this.monde.dome.position.copy(this.cam.position); if (this.son && p) this.son.maj(p, this.mode === 'capot' ? 2 : this.cam.position.length());
+    this.r.render(this.scene, this.cam); if (this.sujet !== null) this.surImage(p); this.pret = true;
+  }
+}

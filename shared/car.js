@@ -76,7 +76,7 @@ export class Car {
       if (b) {
         this.bivVu = b.i;
         const op = M.decisionBivouac(route, this.plan, this.f, e, b.i, this.c.hum);
-        if (op) this.stop = { s: b.s - 60 + this.id * 13, aire: true, genre: 'bivouac', op, nom: b.nom };
+        if (op) this.stop = { s: b.s - 110 + (this.id % 14) * 16, aire: true, genre: 'bivouac', op, nom: b.nom };
       }
     }
     if (!this.stop) {
@@ -148,7 +148,10 @@ export class Car {
       const j = Math.min(N - 2, i0 + n), u = (n * STEP + off) / L;
       let d = cible(j);
       if (u < 1) { const u2 = u * u, u3 = u2 * u; d += e0 * (1 - 10 * u3 + 15 * u3 * u - 6 * u3 * u2) + p0 * L * (u - 6 * u3 + 8 * u3 * u - 3 * u3 * u2); }
-      if (st) { const q = clamp(1 - (st.s - 8 - j * STEP) / 65, 0, 1); if (q > 0) d += (dStop - d) * q * q * (3 - 2 * q); }
+      if (st?.aire) { // voie d'accès le long du chemin, puis on tourne vers son emplacement
+        const r = st.s - j * STEP, q = clamp((95 - r) / 50, 0, 1), p = clamp((20 - r) / 16, 0, 1);
+        d += (dStop - 3.6 - d) * q * q * (3 - 2 * q); d += 3.6 * p * p * (3 - 2 * p);
+      } else if (st) { const q = clamp(1 - (st.s - 8 - j * STEP) / 65, 0, 1); if (q > 0) d += (dStop - d) * q * q * (3 - 2 * q); }
       D[n] = d;
     }
     const lk = this.manque, fauteK = this.faute ? 1.16 : 1, flou = 1 + 0.045 * this.err;
@@ -195,7 +198,7 @@ export class Car {
       if (o === this || o.etat === 'attente' || o.etat === 'fini') continue;
       const g = o.s - this.s; if (g < -45 || g > 330) continue;
       if (g < 0 && o.etat === 'course' && (!this.derriere || o.s > this.derriere.s)) this.derriere = o;
-      if (g > -14) sg.push({ s: o.s, vs: Math.max(0, o.vx * Math.cos(o.psi - route.TH[o.i])), d: o.d, i: o.i, larg: o.f.larg, ligne: o.etat === 'course' && o.voie === 0, car: o });
+      if (g > -14 && !(o.etat === 'arret' && o.op.aire)) sg.push({ s: o.s, vs: Math.max(0, o.vx * Math.cos(o.psi - route.TH[o.i])), d: o.d, i: o.i, larg: o.f.larg, ligne: o.etat === 'course' && o.voie === 0, car: o });
       if (g > 6 && g < 250 && o.vx > 4) dens = Math.max(dens, o.poussiere * Math.exp(-g / 80) * (1 - 0.65 * this.c.vent) * (Math.abs(o.d - this.d) > 2.2 && g < 25 ? 0.3 : 1));
     }
     this.dens = dens;
@@ -377,7 +380,7 @@ export class Car {
 export function collisions(R, cars) {
   for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) {
     const A = cars[a], B = cars[b];
-    if (HORS_COURSE[A.etat] || HORS_COURSE[B.etat] || Math.abs(A.s - B.s) > 6) continue;
+    if (HORS_COURSE[A.etat] || HORS_COURSE[B.etat] || Math.abs(A.s - B.s) > 6 || A.op?.aire || B.op?.aire) continue;
     const ra = A.f.larg / 2, rb = B.f.larg / 2, ca = Math.cos(A.psi), sa = Math.sin(A.psi), cb = Math.cos(B.psi), sb = Math.sin(B.psi);
     let pen = 0, nx = 0, nz = 0;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {

@@ -1,0 +1,134 @@
+// Déroulé d'une course : inscriptions, départs, simulation en temps réel, classement, événements.
+import { buildRoute, racingLine } from '../shared/route.js';
+import { rng, clamp } from '../shared/rng.js';
+import { Car, collisions, DT } from '../shared/car.js';
+import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
+import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
+import { nettoyerPlan } from '../shared/model.js';
+
+export const NB_BOTS = 10, ECART_DEPART = 45;
+const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
+
+export class Race {
+  constructor({ seed, longueurKm, onEvent, onPhase }) {
+    this.seed = seed; this.onEvent = onEvent; this.onPhase = onPhase;
+    this.route = racingLine(buildRoute(seed, longueurKm));
+    this.phase = 'inscription'; this.departPrevu = null; this.heureDepart = 12; this.t = 0; this.vitesse = 1; this.dette = 0;
+    this.inscrits = new Map(); this.cars = []; this.fil = []; this.ordre = new Map(); this.k = 0;
+  }
+
+  // ---- Inscriptions ----
+  inscrire(joueur, { setup, plan, couleur, equipe }) {
+    if (this.phase !== 'inscription') return 'Les inscriptions sont closes pour cette course.';
+    const s = nettoyerSetup(setup), c = coutSetup(s);
+    if (c > BUDGET) return `Budget dépassé de ${c - BUDGET} k€.`;
+    this.inscrits.set(joueur, { setup: s, plan: nettoyerPlan(this.route, plan), couleur: /^#[0-9a-f]{6}$/i.test(couleur) ? couleur : COULEURS[this.inscrits.size % COULEURS.length], equipe: String(equipe || joueur).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24) || joueur });
+    return null;
+  }
+  desinscrire(j) { if (this.phase === 'inscription') this.inscrits.delete(j); }
+
+  lancer(heure) {
+    if (this.phase !== 'inscription') return;
+    const rand = rng(this.seed + 404), liste = [];
+    for (const [j, x] of this.inscrits) liste.push({ joueur: j, nom: x.equipe, couleur: x.couleur, setup: x.setup, plan: x.plan, f: fiche(x.setup) });
+    const prises = new Set(liste.map((l) => l.couleur.toLowerCase())), libres = COULEURS.filter((c) => !prises.has(c)), noms = [...NOMS_BOTS].sort(() => rand() - 0.5);
+    for (let i = 0; i < NB_BOTS; i++) liste.push({ joueur: null, nom: noms[i], couleur: libres[i % libres.length], ...equipeBot(this.route, i, rand) });
+    for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
+    this.heureDepart = heure; this.t = 0;
+    this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * ECART_DEPART; c.placer(this, 20, 0); return c; });
+    this.phase = 'course'; this.departReel = Date.now();
+    this.evt(null, 'La course est lancée !', 'course'); this.onPhase?.();
+  }
+
+  // ---- Simulation ----
+  get heureActuelle() { return this.heureDepart + this.t / 3600; }
+  avancer(dtReel) {
+    if (this.phase !== 'course') return;
+    this.dette = Math.min(this.dette + dtReel * this.vitesse, 600);
+    const fin = performance.now() + 35;
+    while (this.dette >= DT) {
+      for (const c of this.cars) c.step(this);
+      collisions(this, this.cars);
+      this.t += DT; this.dette -= DT;
+      if (++this.k % 25 === 0) this.surveiller();
+      if (this.k % 50 === 0 && performance.now() > fin) break;
+    }
+    if (this.vitesse > 1) this.dette = Math.min(this.dette, 2);
+    if (this.cars.every((c) => c.etat === 'fini')) { this.phase = 'fin'; this.finReelle = Date.now(); const g = this.classement()[0].car; this.evt(g, 'remporte la course !', 'arrivee'); this.onPhase?.(); }
+  }
+  surveiller() {
+    const C = this.cars;
+    for (let a = 0; a < C.length; a++) for (let b = a + 1; b < C.length; b++) {
+      const A = C[a], B = C[b], d = A.s - B.s; if (Math.abs(d) < 7 || A.etat === 'attente' || B.etat === 'attente') continue;
+      const key = a * 64 + b, s = Math.sign(d), p = this.ordre.get(key); this.ordre.set(key, s);
+      if (p && p !== s && A.etat === 'course' && B.etat === 'course' && A.vx > 5 && B.vx > 5) { const [x, y] = s > 0 ? [A, B] : [B, A]; x.nbDoubles++; this.evt(x, `double ${y.nom}`, 'double', y.id); }
+    }
+  }
+  emit(car, txt, type) { this.evt(car, txt, type); }
+  passage(car, k) {
+    const r = 1 + this.cars.filter((o) => o !== car && o.passages[k - 1] < car.passages[k - 1]).length;
+    if (r === 1 && this.cars.filter((o) => o.passages.length >= k).length > 1) this.evt(car, `signe le meilleur temps cumulé au point de passage ${k}`, 'temps');
+  }
+  evt(car, txt, type, autre) {
+    const e = { t: Math.round(this.t), id: car?.id ?? null, qui: car?.nom ?? null, txt, type, autre, km: car ? Math.round(car.s / 1000) : null };
+    this.fil.push(e); if (this.fil.length > 200) this.fil.shift(); this.onEvent?.(e);
+  }
+
+  /** Classement au temps : chacun est comparé au passage de la voiture la plus avancée au même endroit. */
+  classement() {
+    const partis = this.cars.filter((c) => c.etat !== 'attente'), ref = partis.reduce((a, c) => (!a || c.s > a.s ? c : a), null);
+    const rows = this.cars.map((c) => {
+      if (c.etat === 'attente') return { car: c, d: 1e7 + c.tDepart };
+      if (c.tFin !== null) { const g = ref.tFin ?? ref.chrono.at(-1); return { car: c, d: c.tFin - g }; }
+      const km = c.s / 1000, k = Math.floor(km), t0 = ref.chrono[k] ?? 0, t1 = ref.chrono[k + 1] ?? this.t - ref.tDepart, rk = c === ref ? 0 : t0 + (t1 - t0) * (km - k);
+      return { car: c, d: c === ref ? 0 : this.t - c.tDepart - rk };
+    }).sort((a, b) => a.d - b.d);
+    const d0 = rows[0]?.d ?? 0; rows.forEach((r) => (r.ecart = r.d > 9e6 ? null : r.d - d0));
+    return rows;
+  }
+
+  // ---- Messages ----
+  meta() {
+    return {
+      seed: this.seed, longueurKm: this.route.longueurKm, phase: this.phase, departPrevu: this.departPrevu, heureDepart: this.heureDepart, vitesse: this.vitesse,
+      inscrits: [...this.inscrits].map(([j, x]) => ({ joueur: j, equipe: x.equipe, couleur: x.couleur })),
+      cars: this.cars.map((c) => ({ id: c.id, nom: c.nom, joueur: c.joueur, couleur: c.couleur, numero: c.numero, type: c.f.type, larg: c.f.larg, tDepart: c.tDepart, pilote: c.f.pil.nom, copilote: c.f.cop.nom })),
+    };
+  }
+  live() {
+    return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: ecart === null ? null : Math.round(ecart * 10) / 10, s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
+  }
+  detail(joueur) {
+    const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;
+    return { t: 'moi', id: c.id, e: c.e, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };
+  }
+  ordreJoueur(joueur, o) {
+    const c = this.cars.find((x) => x.joueur === joueur); if (!c || c.etat === 'fini') return 'Aucune voiture en course.';
+    const k = c.secteur(this);
+    if (o.type === 'allure') { if (o.al === null) c.ordre = null; else c.ordre = { al: clamp(Math.round(+o.al) || 0, 0, 4), jusque: o.duree === 'course' ? 99 : k + 1 }; c.tPlan = 0; return null; }
+    if (o.type === 'arret' && ['mecanique', 'repos'].includes(o.genre)) { if (c.etat !== 'course' || c.stop) return 'La voiture est déjà à l’arrêt ou s’apprête à s’arrêter.'; c.demande = o.genre; return null; }
+    if (o.type === 'annuler') { c.demande = null; return null; }
+    return 'Ordre inconnu.';
+  }
+  majPlan(joueur, plan) {
+    const p = nettoyerPlan(this.route, plan), c = this.cars.find((x) => x.joueur === joueur);
+    if (c) { c.plan = p; c.tPlan = 0; } else if (this.inscrits.has(joueur)) this.inscrits.get(joueur).plan = p; else return 'Aucune inscription.';
+    return null;
+  }
+
+  /** Instantané binaire compact, 21 octets par voiture. */
+  instantane() {
+    const n = this.cars.length, b = Buffer.alloc(10 + n * 21); let o = 0;
+    b.writeUInt8(1, o); b.writeDoubleLE(this.t, o + 1); b.writeUInt8(n, o + 9); o = 10;
+    const i8 = (v) => clamp(Math.round(v), -127, 127), u8 = (v) => clamp(Math.round(v), 0, 255), i16 = (v) => clamp(Math.round(v), -32767, 32767);
+    for (const c of this.cars) {
+      let ec = c.psi - this.route.TH[c.i]; ec -= Math.round(ec / (2 * Math.PI)) * 2 * Math.PI;
+      b.writeUInt8(c.id, o); b.writeUInt8(ETATS[c.etat], o + 1); b.writeUInt8((c.e.creve ? 1 : 0) | (c.cede > this.t ? 2 : 0) | (c.air > 0.08 ? 4 : 0), o + 2);
+      b.writeUInt32LE(Math.round(c.s * 1000), o + 3); b.writeInt16LE(i16(c.d * 1000), o + 7); b.writeInt16LE(i16(ec * 10000), o + 9); b.writeUInt16LE(Math.round(Math.max(0, c.vx) * 100), o + 11);
+      b.writeInt8(i8(c.delta * 100), o + 13); b.writeInt8(i8(c.comp * 100), o + 14); b.writeInt8(i8(c.ax * 8), o + 15); b.writeInt8(i8(c.ay * 8), o + 16);
+      b.writeUInt8(u8(c.gaz * 255), o + 17); b.writeUInt8(u8(c.frein * 255), o + 18); b.writeUInt8(u8(c.glisse * 200), o + 19); b.writeUInt8(u8(c.poussiere * 255), o + 20);
+      o += 21;
+    }
+    return b;
+  }
+}

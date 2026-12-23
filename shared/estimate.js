@@ -14,7 +14,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
   const e = etat ? structuredClone(etat) : M.etatInitial(f, setup);
   const { KL, RO, SF, GR, KV, N } = route, st = 2, ds = st * STEP;
   const secteurs = [], arrets = [], alertes = [];
-  let t = t0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0;
+  let t = t0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0;
   const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), c = {}, now = maintenant ?? heureDepart;
   for (const q of route.secteurs) {
     if (q.s1 <= s0) continue;
@@ -57,6 +57,9 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
         t += dt * CALAGE; v = vn; uMax = Math.max(uMax, u);
       }
     }
+    // Temps perdu en moyenne aux bifurcations mal lues
+    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += (0.13 * g.diff * (1 + 1.3 * e.fatigue ** 2 + 0.4 * c.nuit)) / f.nav ** 1.8;
+    erreurs += pn; t += pn * 130;
     const tc = pc * 270; t += tc; crevaisons += pc;
     for (const o of M.ORGANES) if (e.dmg[o.id] >= 0.985) { e.dmg[o.id] = 0.6; t += 2700 / f.rep; pannes++; alertes.push({ niveau: 3, s: q.s1, txt: `${o.nom} hors service dans le secteur ${q.i + 1}. Répare plus tôt ou réduis l’allure.` }); }
     vmoy = (q.s1 - Math.max(q.s0, s0)) / (t - tDeb);
@@ -65,7 +68,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
     if (e.fuel < f.res * 0.07) alertes.push({ niveau: 2, s: q.s1, txt: `Réservoir presque vide en fin de secteur ${q.i + 1}.` });
     secteurs.push({ i: q.i, tDeb, tFin: t, heure: (heureDepart + tDeb / 3600) % 24, vmoy, crev: pc, avant, apres: resume(e), nuit: c.nuit, pluie: c.pluie, temp: c.temp });
   }
-  return { total: t, secteurs, arrets, crevaisons, pannes, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
+  return { total: t, secteurs, arrets, crevaisons, erreurs, pannes, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
 }
 
 const resume = (e) => ({ fuel: e.fuel, usure: e.usure, pneu: e.pneu, fatigue: e.fatigue, dmg: { ...e.dmg }, max: Math.max(...Object.values(e.dmg)) });

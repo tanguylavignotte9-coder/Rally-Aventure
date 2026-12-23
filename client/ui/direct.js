@@ -1,0 +1,74 @@
+// Vue en direct : habillage télévisé, classement, stand de l'équipe.
+import { h, ecart, duree, minutes, pc, heure } from '/util.js';
+import { SURFACES } from '/shared/route.js';
+import { PNEUS, fiche, CLES_OPTIONS } from '/shared/catalog.js';
+import { ORGANES } from '/shared/model.js';
+import { boutonsAllure } from './graphes.js';
+
+const OPS = { bivouac: 'Bivouac', crevaison: 'Crevaison', meche: 'Répare un pneu', mecanique: 'Réparations', panne: 'Panne sèche', erreur: 'Demi-tour', enlise: 'Planté', repos: 'Pause' };
+const CAMS = [['auto', 'Réalisation TV'], ['heli', 'Hélico'], ['suivi', 'Poursuite'], ['bord', 'Bord de piste'], ['capot', 'Embarquée'], ['libre', 'Libre']];
+
+export function vueDirect(el, app) {
+  let tele = null, chargement = null, cible = null, manuel = false, ouvert = false, duree_ = 'secteur';
+  const canvas = h('canvas.scene', { 'aria-label': 'Retransmission 3D de la course' }), tour = h('div.hud.tour'), synthe = h('div.hud.synthe'), duel = h('div.hud.duel', { hidden: true }), cams = h('div.hud.cams'), fil = h('div.hud.fil', { 'aria-live': 'polite' }), stand = h('div.hud.stand'), apercu = h('div.hud.apercu');
+  el.append(canvas, tour, synthe, duel, cams, fil, stand, apercu);
+  const v = (id) => app.meta.cars[id];
+
+  function dessinerCams() {
+    cams.replaceChildren(...[h('select', { 'aria-label': 'Caméra', onchange: (e) => { if (tele) tele.mode = e.target.value; } }, CAMS.map(([k, n]) => h('option', { value: k, selected: (tele?.mode ?? 'auto') === k }, n))), ...CAMS.map(([k, n]) => h('button.cam', { 'aria-pressed': (tele?.mode ?? 'auto') === k, onclick: () => { if (tele) tele.mode = k; dessinerCams(); } }, n)), app.meta.monId !== null && h('button', { 'aria-pressed': cible === app.meta.monId && manuel, onclick: () => suivre(app.meta.monId) }, 'Ma voiture'), h('button', { 'aria-pressed': !!tele?.son, onclick: () => { tele?.basculerSon(); dessinerCams(); } }, tele?.son ? 'Son actif' : 'Son coupé'), app.meta.monId !== null && h('button.bascule', { onclick: () => { ouvert = !ouvert; stand.classList.toggle('ouvert', ouvert); } }, 'Mon équipe')].filter(Boolean));
+  }
+  function suivre(id) { if (manuel && cible === id) { manuel = false; } else { manuel = true; cible = id; } if (tele) tele.cible = manuel ? cible : null; dessinerTour(); dessinerCams(); }
+  function dessinerTour() {
+    const L = app.live; if (!L) { tour.hidden = true; return; } tour.hidden = false; const suivi = tele?.sujet ?? cible;
+    tour.replaceChildren(h('div.tete', {}, h('span', {}, 'Classement'), h('span', {}, app.meta.phase === 'fin' ? 'FINAL' : 'DIRECT')), ...L.cl.map((r, i) => { const c = v(r.id); return h('button' + (r.id === app.meta.monId ? '.moi' : ''), { 'aria-pressed': suivi === r.id, onclick: () => suivre(r.id), bulle: `${c.nom}\nkm ${Math.round(r.s / 1000)} · ${r.dbl} dépassement${r.dbl > 1 ? 's' : ''}\n${duree(r.arr)} à l’arrêt · pointe ${r.vm} km/h` }, h('span.rg', {}, String(i + 1)), h('i', { style: `background:${c.couleur}` }), h('span.nm', {}, c.nom), h('span.ec', {}, r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e))); }));
+  }
+  let ped = null, vit = null, info = null, dernier = null;
+  function dessinerSynthe() {
+    const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
+    const c = v(id), rg = L.cl.findIndex((r) => r.id === id), r = L.cl[rg], q = app.route.secteurs[Math.min(23, Math.floor(r.s / app.route.secteurs[0].s1))];
+    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), h('span', {}, `${c.pilote} / ${c.copilote}`), h('br'), info), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
+    info.textContent = `P${rg + 1} · km ${Math.round(r.s / 1000)} · ${r.et === 2 ? `${OPS[r.op]}, encore ${minutes(r.reste)}` : r.et === 3 ? 'Arrivé' : r.et === 0 ? `Départ dans ${minutes(c.tDepart - L.T)}` : `${SURFACES[app.route.SF[Math.min(app.route.N - 1, Math.round(r.s / 5))]].nom} · secteur ${q.i + 1}`}${r.cr ? ' · CREVAISON' : ''}`;
+    const autre = L.cl.map((o) => ({ o, d: Math.abs(o.s - r.s) })).filter((o) => o.o.id !== id && o.o.et === 1 && r.et === 1 && o.d < 120).sort((a, b) => a.d - b.d)[0];
+    duel.hidden = !autre; if (autre) { const [a, b] = autre.o.s > r.s ? [autre.o, r] : [r, autre.o]; duel.replaceChildren(`Duel : ${v(a.id).nom} – ${v(b.id).nom} · `, h('b', {}, `${Math.round(autre.d)} m`)); }
+  }
+  function surImage(p) { if (!vit || !p) return; vit.textContent = Math.round(p.v * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
+
+  function ajouterFil(e) {
+    if (e.type === 'info') return; const txt = `${e.qui ? e.qui + (e.type === 'chat' ? ' : ' : ' ') : ''}${e.txt}`; fil.prepend(h('div', { class: e.type }, txt)); while (fil.children.length > 4) fil.lastChild.remove();
+    if (e.type === 'double' && !manuel) tele?.interet(e.id);
+  }
+
+  // ---- Stand ----
+  let fEquipe = null; const J = {};
+  const jauge = (nom, val, txt, danger, aide) => h('div.jauge', { bulle: aide }, h('span', {}, nom), h('div.barre', {}, h('i', { style: `width:${Math.round(Math.min(1, val) * 100)}%;--c:${danger > 0.75 ? 'var(--grave)' : danger > 0.5 ? 'var(--alerte)' : '#7fb2d9'}` })), h('span', {}, txt));
+  function dessinerStand() {
+    const m = app.moi; stand.hidden = app.meta.monId === null || !m; el.classList.toggle('avec-stand', !stand.hidden); if (stand.hidden) return; if (stand.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const s = app.meta.inscription?.setup; if (!s) return; const f = (fEquipe ??= fiche(s)), e = m.e, y = stand.scrollTop, R = app.route, km = m.s / 1000, prochain = R.bivouacs.find((b) => b.s > m.s), k = Math.min(23, Math.floor(m.s / R.secteurs[0].s1)), jy = J.el?.scrollTop ?? 0;
+    const etat = m.etat === 'arret' ? `${OPS[m.op.genre]} : repart dans ${minutes(m.op.fin - app.T)}` : m.etat === 'fini' ? 'Arrivé !' : m.etat === 'attente' ? `Départ dans ${minutes(m.tDepart - app.T)}` : m.stop ? `Va s’arrêter : ${OPS[m.stop.genre].toLowerCase()}` : m.demande ? 'S’arrête dès que possible' : m.dens > 0.25 ? 'Dans la poussière d’un concurrent' : m.bloque !== null ? `Bloqué derrière ${v(m.bloque).nom}` : 'Roule à son rythme';
+    const ordre = (o) => app.envoyer({ t: 'ordre', ...o }), arretOk = m.etat === 'course' && !m.stop && !m.demande;
+    J.el = h('div.journal', {}, [...m.journal].reverse().map((j) => h('div', {}, h('span.muet', {}, `${heure(app.meta.heureDepart + j.t / 3600)} km ${Math.round(j.s / 1000)} `), j.txt)));
+    const chat = h('input', { placeholder: 'Message à tous', 'aria-label': 'Message à tous', maxlength: '200', style: 'width:100%', onkeydown: (ev) => { if (ev.key === 'Enter' && chat.value.trim()) { app.envoyer({ t: 'chat', txt: chat.value }); chat.value = ''; chat.blur(); } } });
+    stand.replaceChildren(h('div.rang', {}, h('h3', {}, 'Mon équipe'), h('button.discret.bascule.pousse', { onclick: () => { ouvert = false; stand.classList.remove('ouvert'); } }, 'Fermer')), h('p', {}, h('b', {}, etat)),
+      h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} ${m.c.temp} °C${m.c.hum > 0.35 ? ', piste humide' : ''}${m.c.nuit > 0.5 ? ', nuit' : ''}.`),
+      jauge('Carburant', e.fuel / f.res, `${Math.round(e.fuel)} L`, 1 - e.fuel / f.res - 0.1, 'Litres restants dans le réservoir.'), jauge(`Pneus ${PNEUS[e.pneu].nom}`, e.usure, pc(e.usure), e.usure, 'Usure. Au-delà de 70 %, ils glissent et crèvent plus.'), jauge('Fatigue', e.fatigue, pc(e.fatigue), e.fatigue, 'Un pilote fatigué est plus lent et fait des fautes.'),
+      ...ORGANES.map((o) => jauge(o.nom.split(' ')[0], e.dmg[o.id], pc(e.dmg[o.id]), e.dmg[o.id] + 0.1, `${o.nom} : dégâts. Effet : ${o.effet}.`)), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`),
+      h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')),
+      h('div.segment', { style: 'margin-top:8px' }, [['secteur', 'Ce secteur'], ['course', 'Jusqu’à l’arrivée']].map(([a, n]) => h('button', { 'aria-pressed': duree_ === a, onclick: () => { duree_ = a; dessinerStand(); } }, n))),
+      h('h3', {}, 'S’arrêter maintenant'), h('div.rang', {}, h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'mecanique' }), bulle: 'Ramène les organes très abîmés à 45 %. Bien plus lent qu’au bivouac.' }, 'Réparer'), h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'repos' }), bulle: 'Vingt minutes de pause au bord du chemin.' }, 'Pause 20 min'), m.demande && h('button.discret', { onclick: () => ordre({ type: 'annuler' }) }, 'Annuler')),
+      h('p', {}, h('button', { style: 'width:100%', onclick: () => app.aller('preparer') }, 'Revoir la stratégie')), h('h3', {}, 'Journal de bord'), J.el, h('div', { style: 'margin-top:12px' }, chat));
+    stand.scrollTop = y; J.el.scrollTop = jy;
+  }
+
+  function dessinerApercu() {
+    const insc = app.meta.phase === 'inscription'; apercu.hidden = !insc; if (!insc) return;
+    apercu.replaceChildren(h('h2', {}, 'Survol du parcours'), h('p.muet', {}, `De ${app.route.depart} à ${app.route.arrivee}. La retransmission commencera au départ.`), h('div.rang', {}, h('button.fort', { onclick: () => app.aller('preparer') }, 'Préparer ma voiture'), h('button', { onclick: () => tele?.survolSuivant() }, 'Autre endroit')));
+  }
+  app.on('nouvelle', () => { cible = null; manuel = false; dernier = null; fEquipe = null; fil.replaceChildren(); tele?.nouvelle(); });
+  app.on('course', () => { fEquipe = null; if (app.vue === 'direct') tout(); if (!fil.children.length) app.meta.fil.filter((e) => e.type !== 'info').slice(-5).forEach(ajouterFil); });
+  app.on('live', () => { if (app.vue === 'direct') { dessinerTour(); dessinerSynthe(); } }); app.on('moi', () => app.vue === 'direct' && dessinerStand()); app.on('evt', ajouterFil);
+  function tout() { dessinerCams(); dessinerTour(); dessinerSynthe(); dessinerStand(); dessinerApercu(); }
+  return {
+    montrer() { tout(); if (tele) tele.demarrer(); else chargement ??= import('/scene/tele.js').then(({ Tele }) => { tele = new Tele(canvas, app, surImage); app.tele = tele; if (app.vue === 'direct') tele.demarrer(); tout(); }).catch((e) => { console.error(e); el.append(h('div.hud.apercu', {}, 'La vue 3D n’a pas pu démarrer sur cet appareil. Le classement et la stratégie restent disponibles.')); }); },
+    cacher() { tele?.arreter(); },
+  };
+}

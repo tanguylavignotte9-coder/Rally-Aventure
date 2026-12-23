@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e171a">
+<title>Rally-Aventure</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ff5a1f'/><path d='M6 24l7-14 5 8 3-5 5 11z' fill='%23fff'/></svg>">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>
+</head>
+<body>
+<header id="barre">
+  <div class="marque">RALLY<b>AVENTURE</b></div>
+  <div id="statut" aria-live="polite"></div>
+  <nav id="onglets" aria-label="Sections"></nav>
+  <button id="compte" class="discret"></button>
+</header>
+<main>
+  <section id="vue-direct" class="vue" hidden></section>
+  <section id="vue-preparer" class="vue defile" hidden></section>
+  <section id="vue-parcours" class="vue defile" hidden></section>
+  <section id="vue-aide" class="vue defile" hidden></section>
+</main>
+<div id="bulle" role="tooltip" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<dialog id="dialogue"></dialog>
+<div id="chargement"><div class="marque">RALLY<b>AVENTURE</b></div><p>Tracé du parcours…</p></div>
+<script type="module" src="/main.js"></script>
+</body>
+</html>

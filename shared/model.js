@@ -148,9 +148,20 @@ export function besoinEssence(route, plan, f, s0, s1) {
   let l = 0;
   for (const q of route.secteurs) {
     const d = Math.min(s1, q.s1) - Math.max(s0, q.s0); if (d <= 0) continue;
-    l += (d / 1e5) * (43 + 60 * q.surf[0] + 9 * q.rough + q.deniv / 130) * f.conso * (f.masse / 2050) ** 0.75 * (0.8 + 0.1 * plan.secteurs[q.i].al);
+    l += (d / 1e5) * 0.8 * (43 + 60 * q.surf[0] + 9 * q.rough + q.deniv / 130) * f.conso * (f.masse / 2050) ** 0.75 * (0.8 + 0.1 * plan.secteurs[q.i].al);
   }
   return l;
+}
+
+/** Usure attendue du train monté sur une distance. */
+export function usurePrevue(route, plan, e, s0, s1) {
+  let u = 0;
+  for (const q of route.secteurs) {
+    const d = Math.min(s1, q.s1) - Math.max(s0, q.s0); if (d <= 0) continue;
+    const p = plan.secteurs[q.i]; let w = 0; q.surf.forEach((v, i) => (w += v * SURFACES[i].wear * PNEUS[e.pneu].use[i]));
+    u += (d / 430e3) * w * PRESSIONS[p.pr].usure * (0.62 + 0.17 * p.al);
+  }
+  return u;
 }
 
 /** Meilleur pneu disponible pour la suite du parcours. */
@@ -174,7 +185,7 @@ export function decisionBivouac(route, plan, f, e, b, hum = 0) {
   const nb = route.bivouacs.length, suivant = b + 1 < nb ? route.bivouacs[b + 1].s : route.total;
   const suivant2 = b + 2 < nb ? route.bivouacs[b + 2].s : route.total;
   const max = Math.max(...Object.values(e.dmg));
-  const doitPneu = e.usure * 100 >= r.pneus || (e.creve && !e.secours);
+  const doitPneu = e.usure * 100 >= r.pneus || (r.pneus < 95 && e.usure + usurePrevue(route, plan, e, s, suivant) > 0.95) || (e.creve && !e.secours);
   const doitRep = max * 100 >= r.reparer, doitRepos = e.fatigue * 100 >= r.repos;
   const besoin = besoinEssence(route, plan, f, s, suivant) * 1.18 + 8, doitFuel = e.fuel < besoin;
   if (p.arret === 'auto' && !doitPneu && !doitRep && !doitRepos && !doitFuel && p.repos === 'auto') return null;

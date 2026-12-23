@@ -158,7 +158,7 @@ export function buildRoute(seed, longueurKm = 1650) {
   return route;
 }
 
-const maxG = (b) => (b === 0 ? 0.27 : b === 3 ? 0.2 : 0.17);
+const maxG = (b) => (b === 3 ? 0.165 : 0.14);
 
 /** Mélange progressif des paramètres de terrain à la position x. */
 const MIX = {};

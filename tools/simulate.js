@@ -6,7 +6,7 @@ import { equipeBot, NOMS_BOTS } from '../shared/bots.js';
 import { estimer } from '../shared/estimate.js';
 const seed = +(process.argv[2] || 1), limite = +(process.argv[3] || 1e9) * 1000, n = +(process.argv[4] || 11);
 const route = racingLine(buildRoute(seed)), rand = rng(seed + 9), cars = [], cpt = {}, h = (t) => `${Math.floor(t / 3600)}h${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
-const R = { route, t: 0, heureDepart: 9, cars, emit: (c, txt) => { const k = txt.replace(/\(.*|bivouac .*/, ''); cpt[k] = (cpt[k] || 0) + 1; } };
+const R = { route, t: 0, heureDepart: 9, cars, emit: (c, txt) => { const k = txt.replace(/\(.*|bivouac .*/, ''); cpt[k] = (cpt[k] || 0) + 1; if (process.env.DETAIL && /planté|panne/.test(txt)) console.log(h(R.t), c.nom, c.f.type, txt.slice(0, 12), 'km', (c.s / 1000).toFixed(2), 'd', c.d.toFixed(1), 'pente', route.GR[c.i].toFixed(2), 'surf', route.SF[c.i], 'pneu', c.e.pneu, c.e.usure.toFixed(2), 'hum', c.c.hum.toFixed(2), 'essence', c.e.fuel.toFixed(0), 'avant:', c.av); c.av = txt.slice(0, 30); } };
 for (let i = 0; i < n; i++) { const q = equipeBot(route, i, rand), c = new Car({ id: i, nom: NOMS_BOTS[i], ...q, rand: rng(seed * 100 + i) }); c.tDepart = i * 40; c.placer(R, 20, 0); cars.push(c); }
 const est = cars.map((c) => estimer(route, c.f, c.setup, c.plan, { vraieMeteo: true }));
 const t0 = Date.now(); let doubles = 0; const ordre = new Map();

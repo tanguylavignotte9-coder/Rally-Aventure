@@ -1,0 +1,91 @@
+// Point d'entrée : connexion, état partagé, onglets.
+import { buildRoute, racingLine } from '/shared/route.js';
+import { h, toast, duree, heure } from '/util.js';
+import { vueParcours } from '/ui/parcours.js';
+import { vuePreparer } from '/ui/preparer.js';
+import { vueDirect } from '/ui/direct.js';
+import { vueAide } from '/ui/aide.js';
+
+export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
+globalThis.app = app;
+app.on = (n, f) => (app.ecoute[n] ??= []).push(f);
+app.dire = (n, x) => (app.ecoute[n] || []).forEach((f) => f(x));
+app.envoyer = (o) => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify(o)); else toast('Connexion perdue, nouvelle tentative…', 'erreur'); };
+app.heureCourse = () => app.meta.heureDepart + (app.T || 0) / 3600;
+/** Heure de départ utilisée pour les estimations : la vraie, ou celle qui est programmée. */
+app.heureDepart = () => { if (app.meta.phase !== 'inscription') return app.meta.heureDepart; const d = new Date(app.meta.departPrevu); return d.getHours() + d.getMinutes() / 60; };
+
+const $ = (id) => document.getElementById(id);
+const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], aide: ['Aide', vueAide] };
+const vues = {};
+app.aller = (n) => {
+  app.vue = n;
+  for (const k of Object.keys(VUES)) { $('vue-' + k).hidden = k !== n; }
+  dessinerOnglets(); vues[n]?.montrer?.(); for (const k in vues) if (k !== n) vues[k]?.cacher?.();
+};
+function dessinerOnglets() {
+  const course = app.meta.phase !== 'inscription', ordre = course ? ['direct', 'preparer', 'parcours', 'aide'] : ['preparer', 'parcours', 'direct', 'aide'];
+  $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? 'Stratégie' : VUES[k][0])));
+}
+
+// ---- Connexion ----
+let graine = null, essai = 0;
+function connecter() {
+  const ws = (app.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)); ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { essai = 0; const j = localStorage.getItem('jeton'); if (j) app.envoyer({ t: 'login', jeton: j }); };
+  ws.onclose = () => { $('statut').textContent = 'Connexion perdue, nouvelle tentative…'; setTimeout(connecter, Math.min(8000, 600 * 2 ** essai++)); };
+  ws.onmessage = ({ data }) => {
+    if (typeof data !== 'string') { app.dire('instantane', data); return; }
+    const m = JSON.parse(data);
+    if (m.t === 'course') recevoirCourse(m);
+    else if (m.t === 'live') { app.live = m; app.T = m.T; app.meta.vitesse = m.v; app.dire('live', m); statut(); }
+    else if (m.t === 'moi') { app.moi = m; app.dire('moi', m); }
+    else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); }
+    else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); $('dialogue').close(); const f = app.apresLogin; app.apresLogin = null; if (f) setTimeout(f, 50); }
+    else if (m.t === 'info') toast(m.txt, m.niveau);
+  };
+}
+function recevoirCourse(m) {
+  const phase = app.meta?.phase; app.decalage = m.maintenant - Date.now(); app.meta = m;
+  const nouvelle = graine !== m.seed;
+  if (nouvelle) {
+    graine = m.seed; app.route = racingLine(buildRoute(m.seed, m.longueurKm)); app.live = null; app.moi = null; app.T = 0;
+    for (const k in VUES) if (!vues[k]) vues[k] = VUES[k][1]($('vue-' + k), app) || {};
+    app.dire('nouvelle', m); $('chargement').remove?.();
+  }
+  app.dire('course', m);
+  if (nouvelle || (phase && phase !== m.phase)) app.aller(m.phase === 'inscription' ? 'preparer' : 'direct'); else dessinerOnglets();
+  $('compte').textContent = m.moi ?? 'Se connecter'; statut();
+}
+function statut() {
+  const m = app.meta; if (!m) return; const el = $('statut');
+  if (m.phase === 'inscription') { const r = (m.departPrevu - Date.now() - app.decalage) / 1000; el.replaceChildren('Départ dans ', h('b', {}, duree(r)), ` · ${m.inscrits.length} inscrit${m.inscrits.length > 1 ? 's' : ''}`); }
+  else if (m.phase === 'course') el.replaceChildren('Course : ', h('b', {}, duree(app.T || 0)), ` · ${heure(app.heureCourse())}${m.vitesse > 1 ? ` · accéléré ×${m.vitesse}` : ''}`);
+  else el.textContent = 'Course terminée';
+}
+setInterval(statut, 5000);
+
+// ---- Compte et organisation ----
+app.connexion = (apres) => {
+  app.apresLogin = apres; const d = $('dialogue');
+  const f = h('form', { onsubmit: (e) => { e.preventDefault(); app.envoyer({ t: 'login', pseudo: f.pseudo.value, code: f.code.value }); } },
+    h('h2', {}, 'Rejoindre la course'), h('p.muet', {}, 'Choisis un pseudo et un code secret. Le code te permettra de revenir depuis un autre appareil.'),
+    h('label', {}, 'Pseudo', h('input', { name: 'pseudo', required: true, minlength: '2', maxlength: '18', autocomplete: 'username' })),
+    h('label', {}, 'Code secret (4 caractères minimum)', h('input', { name: 'code', type: 'password', required: true, minlength: '4', autocomplete: 'current-password' })),
+    h('div.rang', {}, h('button.fort', { type: 'submit' }, 'Entrer'), h('button.discret', { type: 'button', onclick: () => d.close() }, 'Annuler')));
+  d.replaceChildren(f); d.showModal();
+};
+$('compte').onclick = () => {
+  const d = $('dialogue'), m = app.meta; if (!m?.moi) return app.connexion();
+  const local = (t) => new Date(t - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+  const adm = (o) => app.envoyer({ t: 'admin', ...o }), code = h('input', { type: 'password', placeholder: 'Code organisateur', 'aria-label': 'Code organisateur' }), date = h('input', { type: 'datetime-local', value: local(m.departPrevu || Date.now()), 'aria-label': 'Date de départ' });
+  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
+    ...(m.admin ? [
+      m.phase === 'inscription' && h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant'))),
+      h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...[1, 5, 20, 60].map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),
+      h('p', { style: 'margin-top:18px' }, h('button', { onclick: () => { if (confirm('Abandonner la course en cours et créer un nouveau parcours ?')) { adm({ cmd: 'nouvelle' }); d.close(); } } }, 'Nouveau parcours'))]
+      : [h('p.muet', {}, 'Le code s’affiche dans la fenêtre du serveur.'), h('div.rang', {}, code, h('button', { onclick: () => { adm({ cmd: 'code', code: code.value }); d.close(); } }, 'Valider'))]),
+    h('p', { style: 'margin-top:20px' }, h('button.discret', { onclick: () => d.close() }, 'Fermer')));
+  d.showModal();
+};
+connecter();

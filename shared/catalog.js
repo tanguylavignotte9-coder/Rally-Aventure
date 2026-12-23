@@ -68,7 +68,7 @@ export const COPILOTES = [
 export const CLES_OPTIONS = Object.keys(OPTIONS);
 const find = (l, id) => l.find((e) => e.id === id) ?? l[0];
 
-export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'mixte', protection: 'blindee', reservoir: 'court', phares: 'rampe', pieces: 'kit', secours: 2, pilote: 'okafor', copilote: 'petit', pneuDepart: 'mixte', stock: { sable: 1, mixte: 3, dur: 2, boue: 0 } };
+export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'raid', protection: 'blindee', reservoir: 'court', phares: 'rampe', pieces: 'kit', secours: 2, pilote: 'okafor', copilote: 'haddad', pneuDepart: 'mixte', stock: { sable: 1, mixte: 4, dur: 2, boue: 0 } };
 
 export function nettoyerSetup(x = {}) {
   const o = {}, d = SETUP_DEFAUT, id = (l, v, def) => (l.some((e) => e.id === v) ? v : def);
