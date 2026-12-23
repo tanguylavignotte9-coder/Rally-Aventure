@@ -32,7 +32,7 @@ export class Race {
     const rand = rng(this.seed + 404), liste = [];
     for (const [j, x] of this.inscrits) liste.push({ joueur: j, nom: x.equipe, couleur: x.couleur, setup: x.setup, plan: x.plan, f: fiche(x.setup) });
     const prises = new Set(liste.map((l) => l.couleur.toLowerCase())), libres = COULEURS.filter((c) => !prises.has(c)), noms = [...NOMS_BOTS].sort(() => rand() - 0.5);
-    for (let i = 0; i < COURSE.bots; i++) liste.push({ joueur: null, nom: noms[i], couleur: libres[i % libres.length], ...equipeBot(this.route, i, rand) });
+    for (let i = 0; i < COURSE.bots; i++) liste.push({ joueur: null, nom: noms[i], couleur: libres[i % libres.length], ...equipeBot(this.route, i, rand, { heureDepart: heure }) });
     for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
     this.heureDepart = heure; this.t = 0; const file = Math.min(9, (LIGNE_DEPART - 10) / liste.length); // m entre deux voitures dans la file
     this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * COURSE.ecartDepart; c.ligne = LIGNE_DEPART; c.ecartFile = file; c.placer(this, LIGNE_DEPART - i * file, 0); return c; });
@@ -124,7 +124,7 @@ export class Race {
     for (const c of this.cars) {
       b.writeUInt8(c.id, o); b.writeUInt8(ETATS[c.etat], o + 1); b.writeUInt8((c.e.creve ? 1 : 0) | (c.cede > this.t ? 2 : 0) | (c.air > 0.08 ? 4 : 0), o + 2);
       b.writeUInt32LE(Math.round(c.s * 1000), o + 3); b.writeInt32LE(Math.round(c.x * 1000), o + 7); b.writeInt32LE(Math.round(c.z * 1000), o + 11); b.writeInt16LE(i16(c.d * 1000), o + 15);
-      b.writeInt16LE(i16((c.psi - Math.round(c.psi / tour) * tour) * 10000), o + 17); b.writeUInt16LE(Math.round(Math.max(0, c.vx) * 100), o + 19); b.writeInt16LE(i16(c.delta * 10000), o + 21); b.writeInt16LE(i16(c.comp * 1000), o + 23);
+      b.writeInt16LE(i16((c.psi - Math.round(c.psi / tour) * tour) * 10000), o + 17); b.writeInt16LE(i16(c.vx * 100), o + 19); b.writeInt16LE(i16(c.delta * 10000), o + 21); b.writeInt16LE(i16(c.comp * 1000), o + 23);
       b.writeInt16LE(i16(c.ax * 500), o + 25); b.writeInt16LE(i16(c.ay * 500), o + 27);
       b.writeUInt8(u8(c.gaz * 255), o + 29); b.writeUInt8(u8(c.frein * 255), o + 30); b.writeUInt8(u8(c.glisse * 200), o + 31); b.writeUInt8(u8(c.poussiere * 255), o + 32); b.writeUInt8(c.etat === 'course' ? c.cause : 0, o + 33);
       o += 34;

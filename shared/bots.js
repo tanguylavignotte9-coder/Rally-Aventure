@@ -16,13 +16,15 @@ const G = [
 ];
 export function setupBot(n, rand) {
   const s = nettoyerSetup({ ...G[n % G.length], reservoir: rand() < 0.4 ? 'long' : 'court' });
-  while (coutSetup(s) + RESERVE.trainCout <= BUDGET) s.stock[rand() < 0.6 ? 'mixte' : 'dur']++;
+  // Le reste du budget va d'abord au matériel, puis à quelques trains de pneus
+  for (const [k, v] of [['phares', 'laser'], ['protection', 'blindee'], ['pieces', 'atelier'], ['moteur', 'course']].filter(() => rand() < 0.7)) { const m = { ...s, [k]: v }; if (coutSetup(m) <= BUDGET) s[k] = v; }
+  while (coutSetup(s) + RESERVE.trainCout <= BUDGET && Object.values(s.stock).reduce((a, b) => a + b, 0) < 7) s.stock[rand() < 0.6 ? 'mixte' : 'dur']++;
   while (coutSetup(s) > BUDGET) { const k = Object.keys(s.stock).sort((a, b) => s.stock[b] - s.stock[a])[0]; if (!s.stock[k]) break; s.stock[k]--; }
   return s;
 }
-export function equipeBot(route, n, rand) {
+export function equipeBot(route, n, rand, opts) {
   const setup = setupBot(n, rand), f = fiche(setup), x = rand();
-  const plan = planConseille(route, f, setup, x < 0.22 ? 'prudent' : x < 0.72 ? 'equilibre' : 'attaque');
+  const plan = planConseille(route, f, setup, x < 0.22 ? 'prudent' : x < 0.72 ? 'equilibre' : 'attaque', opts);
   if (rand() < 0.35) plan.regles.duel = 'defendre';
   return { setup, f, plan };
 }

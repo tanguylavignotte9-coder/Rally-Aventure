@@ -3,7 +3,7 @@
 import { SURFACES } from './route.js';
 import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
-import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER } from './regles.js';
+import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES } from './regles.js';
 
 export const G = 9.81;
 
@@ -60,13 +60,34 @@ export function roulement(e, si, pr, hum, ro) {
   const S = SURFACES[si];
   return S.crr * PNEUS[e.pneu].crr[si] * PRESSIONS[pr].crr[si] * (1 + (S.wet.crr - 1) * hum) + 0.012 * ro + (e.creve ? 0.05 : 0);
 }
-export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.4 * e.dmg.moteur ** 2) * (1 - 0.18 * e.dmg.transmission);
+export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.55 * e.dmg.moteur ** 2) * (1 - 0.35 * e.dmg.transmission ** 2);
 
 /** Vitesse de confort sur chemin cassant (m/s). */
-export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.35 * e.dmg.suspension)) / (0.55 + 3.1 * ro);
+export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.5 * e.dmg.suspension ** 1.5)) / (0.55 + 3.1 * ro);
 
 /** Niveau de pilotage effectif, réduit par la fatigue. */
-export const talent = (f, e) => f.vit * (1 - 0.1 * e.fatigue * e.fatigue);
+export const talent = (f, e) => f.vit * (1 - 0.08 * e.fatigue * e.fatigue);
+
+/** Part de chaque condition dans l'incertitude du pilote, de 0 à 1. */
+export const conditions = (f, e, c, dens = 0) => ({ base: 1, fatigue: e.fatigue ** 2, nuit: c.nuit * (27 / f.nuit) ** 1.5, pluie: c.hum, poussiere: Math.min(1, dens), pneus: e.usure ** 3, degats: 0.6 * e.dmg.chassis + 0.4 * e.dmg.suspension });
+/** Incertitude du pilote sur l'adhérence et les dangers. Tout s'additionne ; le sang-froid divise. */
+export function incertitude(f, e, c, dens = 0) { const q = conditions(f, e, c, dens); let s = 0; for (const k in q) s += q[k] * ERREURS.parts[k].v; return s / f.froid; }
+/** Erreur d'une lecture, en nombre d'incertitudes : presque toujours petite, rarement grosse (loi de Student à trois degrés). */
+export function ecartHumain(rand) {
+  const g = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()), q = (g() ** 2 + g() ** 2 + g() ** 2) / 3;
+  return clamp(g() / Math.sqrt(Math.max(q, 0.02)), -6, 6);
+}
+/** Probabilité qu'une erreur dépasse x incertitudes (même loi). */
+export const queueErreur = (x) => { const u = x / Math.sqrt(3); return 0.5 - (u / (1 + u * u) + Math.atan(u)) / Math.PI; };
+/** Marge gardée en virage : l'erreur de lecture (en logarithme d'adhérence) qui met la voiture dehors. L'allure la fixe. */
+export const marge = (f, e, al) => Math.max(0.02, Math.log(SEUIL / (ALLURES[al].grip * talent(f, e))));
+const SEUIL = 1.02;
+/** Probabilité de sortir dans un virage pris à la limite que se fixe le pilote. */
+export const risqueSortie = (f, e, al, c, dens = 0) => queueErreur(marge(f, e, al) / incertitude(f, e, c, dens));
+/** Niveau de risque affiché, de 0 (faible) à 3. */
+export const niveauRisque = (p) => RISQUES.findIndex((r) => p <= r.max);
+/** Conditions qui pèsent le plus sur les fautes, de la plus forte à la plus faible. */
+export const causesRisque = (f, e, c, dens = 0) => Object.entries(conditions(f, e, c, dens)).map(([k, q]) => [k, q * ERREURS.parts[k].v]).filter(([k, v]) => k !== 'base' && v > 0.005).sort((a, b) => b[1] - a[1]).map(([k]) => ERREURS.parts[k].court);
 
 /** Vitesse visée en un point : virage, chemin cassant, crête, visibilité. c = {hum, nuit, vis} */
 export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
@@ -131,11 +152,11 @@ export function appliquerArret(f, e, op) {
 export function dureeIncident(genre, f, { dmg = {}, hasard = () => 0.5 } = {}) {
   const I = INCIDENTS[genre], al = VARIATION.min + VARIATION.alea * hasard(), aide = 0.5 + 0.5 * f.meca;
   switch (genre) {
-    case 'crevaison': return (I.base * al) / aide;
+    case 'crevaison': return (I.base * al) / aide / Math.sqrt(f.rep);
     case 'meche': return (I.base * al) / f.rep;
     case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep / f.meca) * al; }
     case 'erreur': return I.base + I.alea * hasard();
-    case 'enlise': return (I.base + I.alea * hasard()) / aide;
+    case 'enlise': return (I.base + I.alea * hasard()) / aide / Math.sqrt(f.rep);
     default: return I.base;
   }
 }
@@ -229,5 +250,8 @@ export function decisionBivouac(route, plan, f, e, b, hum = 0) {
   else if (p.reparer === 'auto' && doitRep) op.cible = cible(Math.max(0.15, r.reparer / 100 - 0.2), 0.08);
   const reste = route.total - s;
   if (p.repos === 'auto') { if (doitRepos) op.repos = reste < 250e3 ? REPOS.court : e.fatigue > 0.75 ? REPOS.long : REPOS.normal; } else op.repos = p.repos;
+  // Le mécano et l'équipage travaillent en parallèle : on répare pendant une pause, et on dort pendant les réparations
+  if (op.repos && p.reparer === 'auto' && !op.cible && max * 100 >= r.reparer * 0.4) op.cible = cible(Math.max(0.12, r.reparer / 100 - 0.3), 0.1);
+  if (!op.repos && p.repos === 'auto' && e.fatigue > 0.15) { const d = dureeArret(f, e, op), libre = Math.floor((d.pneus + d.reparation) / 60); if (libre >= 5) op.repos = libre; }
   return op;
 }

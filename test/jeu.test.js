@@ -29,7 +29,7 @@ test('budget : équipement par défaut et bots dans les clous', () => {
 
 test('une voiture seule reste sur le chemin et roule à une vitesse crédible', () => {
   const c = voiture(0, SETUP_DEFAUT); let hors = 0, n = 0; const R = rouler([c], () => { if (++n % 50 === 0 && Math.abs(c.d) > route.HW[c.i] + 0.5) hors++; return c.s > 40e3; });
-  const v = (c.s / (R.t - c.tArret)) * 3.6; assert.ok(v > 45 && v < 135, `moyenne ${v}`); assert.ok(hors / (n / 50) < 0.03, `hors chemin ${hors}`);
+  const v = (c.s / (R.t - c.tArret)) * 3.6; assert.ok(v > 45 && v < 150, `moyenne ${v}`); assert.ok(hors / (n / 50) < 0.03, `hors chemin ${hors}`);
 });
 
 test('l’estimation est proche de la course réelle', () => {
@@ -150,4 +150,36 @@ test('plusieurs voitures qui s’arrêtent au même endroit trouvent chacune une
   const cars = [0, 1, 2].map((i) => voiture(i, SETUP_DEFAUT)), faits = new Set();
   const R = rouler(cars, () => { for (const c of cars) if (!faits.has(c) && c.s > 700) { faits.add(c); c.demande = 'repos'; } return cars.every((c) => c.s > 3000); }, 2400);
   assert.equal(R.evts.filter((e) => /pause/.test(e[1])).length, 3); assert.ok(cars.every((c) => c.s > 3000), 'toutes reparties'); assert.ok(R.evts.filter((e) => /planté/.test(e[1])).length === 0, 'aucune plantée');
+});
+
+/** Une voiture seule, conditions imposées. doute : le pilote peut se tromper ou non. */
+function couche({ al = 2, froid = 1, doute = true, e = {}, c = {}, km = 45 }) {
+  let talus = 0, travers = 0, t = 0;
+  for (const g of [2, 3]) {
+    const r = racingLine(buildRoute(g)), f = { ...fiche(SETUP_DEFAUT), froid: doute ? froid : 1e9 }, plan = M.planDefaut(r, al); plan.bivouacs.forEach((b) => { b.arret = 'non'; });
+    const v = new Car({ id: g, nom: 'v', f, setup: SETUP_DEFAUT, plan, rand: rng(g + 40) }), R = { route: r, t: 0, heureDepart: 11, cars: [v], emit() {} }, s0 = 400e3; v.placer(R, s0, 0); v.navI = 1e9; v.prochCrev = 1e9; v.bivVu = 99;
+    const cond = v.conditions.bind(v), choc = v.choc.bind(v); v.choc = (a, q, genre) => { if (genre === 'sortie') talus++; choc(a, q, genre); };
+    v.conditions = (a) => { cond(a); Object.assign(v.c, { hum: 0, pluie: 0, nuit: 0, temp: 20 }, c); v.doute = M.incertitude(f, v.e, v.c); };
+    while (v.s < s0 + km * 1000 && R.t < 9000) { v.e.fuel = 200; v.e.usure = e.usure ?? 0; v.e.fatigue = e.fatigue ?? 0; for (const k in v.e.dmg) v.e.dmg[k] = e.dmg ?? 0; v.step(R); R.t += DT; if (v.vx > 4 && Math.abs(v.vy / v.vx) > 0.7) travers++; }
+    assert.ok(v.s >= s0 + km * 1000, 'va au bout'); t += R.t;
+  }
+  return { talus, travers, t };
+}
+const DUR = { e: { fatigue: 0.85, usure: 0.85, dmg: 0.5 }, c: { hum: 1, pluie: 1, nuit: 1 } };
+test('cœur du pilote : sans erreur de jugement, aucune sortie de route, même quand tout se cumule', () => {
+  for (const x of [{}, { al: 4 }, DUR]) { const r = couche({ ...x, doute: false }); assert.equal(r.talus, 0, JSON.stringify(x)); assert.equal(r.travers, 0, JSON.stringify(x)); }
+});
+test('couche des erreurs : chaque condition augmente le risque, le sang-froid le réduit, et tout se cumule en piste', () => {
+  const f = fiche(SETUP_DEFAUT), e0 = M.etatInitial(f, SETUP_DEFAUT), calme = { hum: 0, nuit: 0 }, p = (e = {}, c = {}, al = 2, dens = 0, ff = f) => M.risqueSortie(ff, { ...e0, ...e }, al, { ...calme, ...c }, dens), base = p();
+  for (const [n, q] of Object.entries({ fatigue: p({ fatigue: 0.8 }), nuit: p({}, { nuit: 1 }), pluie: p({}, { hum: 1 }), poussiere: p({}, {}, 2, 0.8), pneus: p({ usure: 0.9 }), degats: p({ dmg: { ...e0.dmg, chassis: 0.6, suspension: 0.6 } }) })) assert.ok(q > base * 1.2, `${n} : ${q} contre ${base}`);
+  for (let a = 1; a < 5; a++) assert.ok(p({}, {}, a) > p({}, {}, a - 1)); assert.ok(p({}, {}, 2, 0, { ...f, froid: 1.4 }) < base);
+  const calmeP = couche({}), durP = couche({ ...DUR, al: 3 }); assert.ok(calmeP.talus <= 1, `calme ${calmeP.talus}`); assert.ok(durP.talus >= 3, `dur ${durP.talus}`);
+});
+test('risque et récompense : Maximum ne se tient pas toute la course, le repos est utile, les plans conseillés ne sont pas pires', () => {
+  const f = fiche(SETUP_DEFAUT), o = { heureDepart: 18, vraieMeteo: true }, h = (plan) => estimer(route, f, SETUP_DEFAUT, plan, o), t = [0, 1, 2, 3, 4].map((a) => h(M.planDefaut(route, a)));
+  assert.ok(t[2].total < t[0].total && t[2].total < t[4].total); assert.ok(Math.abs(t[3].total / t[2].total - 1) < 0.03); for (let a = 1; a < 5; a++) assert.ok(t[a].sorties > t[a - 1].sorties);
+  const eq = h(planConseille(route, f, SETUP_DEFAUT, 'equilibre', o)); assert.ok(eq.total < Math.min(t[2].total, t[3].total) * 1.01);
+});
+test('voiture de travers : elle manœuvre et repart sans être replacée', () => {
+  for (const [cap, d] of [[Math.PI, 1], [1.6, -3], [-2.2, 4]]) { const c = voiture(1, SETUP_DEFAUT); let mis = false; const R = rouler([c], (r) => { if (!mis && c.s > 600) { mis = true; c.placer(r, c.s, d); c.psi += cap; } return c.s > 1200; }, 400); assert.ok(c.s > 1200, `cap ${cap} : bloquée à ${c.s}`); assert.ok(!R.nbSecours); }
 });

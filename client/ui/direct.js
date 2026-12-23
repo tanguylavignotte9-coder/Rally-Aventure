@@ -2,8 +2,8 @@
 import { h, ecart, duree, minutes, pc, heure } from '/util.js';
 import { SURFACES, dangerEn } from '/shared/route.js';
 import { PNEUS, fiche, CLES_OPTIONS } from '/shared/catalog.js';
-import { ORGANES } from '/shared/model.js';
-import { INCIDENTS, CAUSES } from '/shared/regles.js';
+import * as M from '/shared/model.js';
+import { INCIDENTS, CAUSES, RISQUES } from '/shared/regles.js';
 import { boutonsAllure } from './graphes.js';
 
 const OPS = Object.fromEntries(Object.entries(INCIDENTS).map(([k, x]) => [k, x.nom]));
@@ -46,7 +46,7 @@ export function vueDirect(el, app) {
     if (lent && p.cause) return `${lent} : ${(CAUSES[p.cause] === 'danger' && nom) || CAUSES[p.cause]}`;
     return nom ? (g.libre && g.c ? `Contourne : ${nom}` : `Danger : ${nom}`) : '';
   }
-  function surImage(p) { if (!vit || !p) return; const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(p.v * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
+  function surImage(p) { if (!vit || !p) return; const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(Math.abs(p.v) * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
 
   function ajouterFil(e) {
     if (e.type === 'info') return; const txt = `${e.qui ? e.qui + (e.type === 'chat' ? ' : ' : ' ') : ''}${e.txt}`; fil.prepend(h('div', { class: e.type }, txt)); while (fil.children.length > 4) fil.lastChild.remove();
@@ -57,6 +57,11 @@ export function vueDirect(el, app) {
   let fEquipe = null, chat = null, cleCmd = ''; const J = {}, zInfos = h('div'), zCmd = h('div'), zJournal = h('div');
   stand.append(zInfos, zCmd, zJournal);
   const jauge = (nom, val, txt, danger, aide) => h('div.jauge', { bulle: aide }, h('span', {}, nom), h('div.barre', {}, h('i', { style: `width:${Math.round(Math.min(1, val) * 100)}%;--c:${danger > 0.75 ? 'var(--grave)' : danger > 0.5 ? 'var(--alerte)' : '#7fb2d9'}` })), h('span', {}, txt));
+  /** Risque de faute du moment, avec ce qui l'augmente. */
+  function risque(f, m) {
+    const n = M.niveauRisque(M.risqueSortie(f, m.e, m.al, m.c, m.dens)), l = M.causesRisque(f, m.e, m.c, m.dens);
+    return h('p.petit', {}, h(`span.risque.r${n}`, {}, `Risque de faute ${RISQUES[n].nom}`), l.length ? ` : ${l.join(', ')}` : '');
+  }
   function dessinerStand() {
     const m = app.moi; stand.hidden = app.meta.monId === null || !m; el.classList.toggle('avec-stand', !stand.hidden); if (stand.hidden) return; 
     const s = app.meta.inscription?.setup; if (!s) return; const f = (fEquipe ??= fiche(s)), e = m.e, R = app.route, km = m.s / 1000, prochain = R.bivouacs.find((b) => b.s > m.s), k = Math.min(app.route.secteurs.length - 1, Math.floor(m.s / R.secteurs[0].s1)), jy = J.el?.scrollTop ?? 0;
@@ -66,8 +71,8 @@ export function vueDirect(el, app) {
     chat ??= h('input', { placeholder: 'Message à tous', 'aria-label': 'Message à tous', maxlength: '200', style: 'width:100%', onkeydown: (ev) => { if (ev.key === 'Enter' && chat.value.trim()) { app.envoyer({ t: 'chat', txt: chat.value }); chat.value = ''; chat.blur(); } } });
     zInfos.replaceChildren(h('div.rang', {}, h('h3', {}, 'Mon équipe'), h('button.discret.bascule.pousse', { onpointerdown: () => { ouvert = false; stand.classList.remove('ouvert'); } }, 'Fermer')), h('p', {}, h('b', {}, etat)),
       h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} ${m.c.temp} °C${m.c.hum > 0.35 ? ', piste humide' : ''}${m.c.nuit > 0.5 ? ', nuit' : ''}.`),
-      jauge('Carburant', e.fuel / f.res, `${Math.round(e.fuel)} L`, 1 - e.fuel / f.res - 0.1, 'Litres restants dans le réservoir.'), jauge(`Pneus ${PNEUS[e.pneu].nom}`, e.usure, pc(e.usure), e.usure, 'Usure. Au-delà de 70 %, ils glissent et crèvent plus.'), jauge('Fatigue', e.fatigue, pc(e.fatigue), e.fatigue, 'Un pilote fatigué est plus lent et fait des fautes.'),
-      ...ORGANES.map((o) => jauge(o.nom.split(' ')[0], e.dmg[o.id], pc(e.dmg[o.id]), e.dmg[o.id] + 0.1, `${o.nom} : dégâts. Effet : ${o.effet}.`)), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
+      jauge('Carburant', e.fuel / f.res, `${Math.round(e.fuel)} L`, 1 - e.fuel / f.res - 0.1, 'Litres restants dans le réservoir.'), jauge(`Pneus ${PNEUS[e.pneu].nom}`, e.usure, pc(e.usure), e.usure, 'Usure. Au-delà de 70 %, ils glissent et crèvent plus.'), jauge('Fatigue', e.fatigue, pc(e.fatigue), e.fatigue, 'Un pilote fatigué est plus lent et fait des fautes.'), risque(f, m),
+      ...M.ORGANES.map((o) => jauge(o.nom.split(' ')[0], e.dmg[o.id], pc(e.dmg[o.id]), e.dmg[o.id] + 0.1, `${o.nom} : dégâts. Effet : ${o.effet}.`)), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
     zJournal.replaceChildren(h('h3', {}, 'Journal de bord'), J.el); if (!chat.isConnected) stand.append(h('div', { style: 'margin-top:12px' }, chat)); J.el.scrollTop = jy;
     const cle = JSON.stringify([m.al, m.ordre, arretOk, m.demande, duree_, m.etat === 'fini']); if (cle === cleCmd) return; cleCmd = cle;
     zCmd.replaceChildren(h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')),

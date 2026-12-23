@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
-    "sim": "node tools/simulate.js"
+    "sim": "node tools/simulate.js",
+    "equilibre": "node tools/equilibre.js"
   },
   "engines": {
     "node": ">=20"

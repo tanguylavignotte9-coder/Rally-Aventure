@@ -2,7 +2,7 @@
 import { h, toast, duree, minutes, heure, pc, bulle } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
-import { COURSE, RESERVE, BORNES } from '/shared/regles.js';
+import { COURSE, RESERVE, BORNES, RISQUES } from '/shared/regles.js';
 import { estimer, planConseille } from '/shared/estimate.js';
 import { prevision } from '/shared/weather.js';
 import { grapheEtat, melangeSurfaces, boutonsAllure } from './graphes.js';
@@ -19,7 +19,7 @@ export function vuePreparer(el, app) {
     const i = app.meta.inscription; let b = null; try { b = JSON.parse(localStorage.getItem(cle())); } catch { /* brouillon illisible */ }
     const src = i ?? b;
     setup = C.nettoyerSetup(src?.setup ?? C.SETUP_DEFAUT); couleur = src?.couleur ?? couleur; equipe = src?.equipe ?? '';
-    plan = src?.plan ? M.nettoyerPlan(route(), app.meta.plan ?? src.plan) : planConseille(route(), C.fiche(setup), setup, style);
+    plan = src?.plan ? M.nettoyerPlan(route(), app.meta.plan ?? src.plan) : planConseille(route(), C.fiche(setup), setup, style, { heureDepart: app.heureDepart() });
     conseils = null; modifie = false;
   }
   function contexte() {
@@ -51,7 +51,7 @@ export function vuePreparer(el, app) {
     } else if (!app.moi) { gauche.replaceChildren(h('h2', {}, 'La course est partie'), h('p.muet', {}, 'Tu n’es pas inscrit à celle-ci. Suis-la en direct ou étudie le parcours : les inscriptions rouvriront pour la prochaine.')); resume.hidden = true; return; }
     resume.hidden = false;
     bl.push(etape(enCourse() ? 0 : 5, 'Plan de course', enCourse() ? 'Modifie ce qui reste à parcourir, puis transmets.' : 'Choisis un style : le plan complet se remplit.',
-      h('div.cartes', { style: 'margin-bottom:14px' }, Object.entries(STYLES).map(([k, [n, d]]) => h('button.choix', { type: 'button', 'aria-pressed': style === k && !ouvert, onclick: () => { style = k; const r = plan.regles.duel; plan = planConseille(route(), C.fiche(setup), setup, k); plan.regles.duel = r; change(); } }, h('div.t', {}, n), h('p', {}, d)))),
+      h('div.cartes', { style: 'margin-bottom:14px' }, Object.entries(STYLES).map(([k, [n, d]]) => h('button.choix', { type: 'button', 'aria-pressed': style === k && !ouvert, onclick: () => { style = k; const r = plan.regles.duel; plan = planConseille(route(), C.fiche(setup), setup, k, { heureDepart: app.heureDepart() }); plan.regles.duel = r; change(); } }, h('div.t', {}, n), h('p', {}, d)))),
       regles(), h('details', { open: ouvert, ontoggle: (e) => { ouvert = e.target.open; } }, h('summary', { style: 'cursor:pointer;padding:12px 0;font-weight:600' }, 'Détail secteur par secteur'), tableau())));
     gauche.replaceChildren(...bl); el.scrollTop = y;
   }
@@ -80,7 +80,7 @@ export function vuePreparer(el, app) {
   }
   function majTemps() {
     if (!est) return; const hd = app.heureDepart();
-    for (const td of gauche.querySelectorAll('[data-q]')) { const q = est.secteurs.find((x) => x.i === +td.dataset.q); td.textContent = q ? `${heure(hd + q.tDeb / 3600)}${q.nuit > 0.5 ? ' ☾' : ''}, ${Math.round(q.vmoy * 3.6)} km/h${q.pluie > 0.45 ? ', pluie ?' : ''}` : ''; }
+    for (const td of gauche.querySelectorAll('[data-q]')) { const q = est.secteurs.find((x) => x.i === +td.dataset.q); td.replaceChildren(q ? `${heure(hd + q.tDeb / 3600)}${q.nuit > 0.5 ? ' ☾' : ''}, ${Math.round(q.vmoy * 3.6)} km/h${q.pluie > 0.45 ? ', pluie ?' : ''}` : '', q ? h(`div.risque.r${q.risque}`, {}, `Risque ${RISQUES[q.risque].nom}`) : ''); }
     for (const x of gauche.querySelectorAll('[data-b]')) { const a = est.arrets.find((q) => q.b === +x.dataset.b); x.textContent = a ? `${heure(hd + a.t / 3600)}, arrêt de ${minutes(a.duree)} : ${detailArret(a)}` : 'pas d’arrêt prévu'; }
   }
   const detailArret = (a) => [a.op.litres > 0 && `${Math.round(a.op.litres)} L`, a.op.pneu >= 0 && `pneus ${C.PNEUS[a.op.pneu].nom.toLowerCase()}`, a.detail.reparation > 0 && `réparations ${minutes(a.detail.reparation)}`, a.op.repos > 0 && `repos ${a.op.repos} min`].filter(Boolean).join(', ') || 'contrôle rapide';
@@ -91,7 +91,7 @@ export function vuePreparer(el, app) {
     if (!enCourse()) out.push(h('div.panneau', {}, h('div.rang', {}, h('h3', {}, 'Budget'), h('b.pousse', { style: reste < 0 ? 'color:var(--grave)' : '' }, reste < 0 ? `Dépassé de ${-reste} k€` : `Reste ${reste} k€`)), h('div.barre', { style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, (100 * cout) / C.BUDGET)}%;${reste < 0 ? 'background:var(--grave)' : ''}` }))));
     if (est) {
       const al = est.alertes.filter((a, i, l) => l.findIndex((b) => b.txt === a.txt) === i).sort((a, b) => b.niveau - a.niveau), hd = app.heureDepart(), arr = hd + est.total / 3600;
-      out.push(h('div.panneau', {}, h('span.muet', {}, enCourse() ? 'Temps total prévu à l’arrivée' : 'Temps de course estimé'), h('div.gros', {}, duree(est.course)), h('div.stats', { style: 'margin:14px 0' }, ...[[`${heure(arr)}${arr >= 48 ? ' (J+2)' : arr >= 24 ? ' (J+1)' : ''}`, 'arrivée'], [duree(est.tempsArret), `à l’arrêt, ${est.arrets.length} bivouac${est.arrets.length > 1 ? 's' : ''}`], [est.crevaisons.toFixed(1).replace('.', ','), 'crevaisons probables'], [`${Math.round(((route().total - (app.moi?.s ?? 0)) / 1000 / (est.total - (enCourse() ? app.T : 0))) * 3600)} km/h`, 'moyenne avec arrêts']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
+      out.push(h('div.panneau', {}, h('span.muet', {}, enCourse() ? 'Temps total prévu à l’arrivée' : 'Temps de course estimé'), h('div.gros', {}, duree(est.course)), h('div.stats', { style: 'margin:14px 0' }, ...[[`${heure(arr)}${arr >= 48 ? ' (J+2)' : arr >= 24 ? ' (J+1)' : ''}`, 'arrivée'], [duree(est.tempsArret), `à l’arrêt, ${est.arrets.length} bivouac${est.arrets.length > 1 ? 's' : ''}`], [est.crevaisons.toFixed(1).replace('.', ','), 'crevaisons probables'], [est.sorties.toFixed(1).replace('.', ','), 'sorties de route probables'], [`${Math.round(((route().total - (app.moi?.s ?? 0)) / 1000 / (est.total - (enCourse() ? app.T : 0))) * 3600)} km/h`, 'moyenne avec arrêts']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('ul.alertes', {}, al.length ? al.slice(0, 5).map((a) => h(`li.n${a.niveau}`, {}, a.txt)) : h('li.n0', {}, 'Plan cohérent, aucun point critique.'), al.length > 5 && h('li.muet', {}, `et ${al.length - 5} autres alertes`))));
       out.push(h('div.panneau', {}, h('h3', { style: 'margin-bottom:8px' }, 'État de la voiture au fil de la course'), grapheEtat(est, f, hd, 400)));
     } else out.push(h('div.panneau.muet', {}, 'Calcul de la stratégie…'));

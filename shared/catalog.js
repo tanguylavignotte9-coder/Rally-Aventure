@@ -2,16 +2,16 @@
 import { clamp } from './rng.js';
 import { RESERVE } from './regles.js';
 
-export const BUDGET = 1000;
+export const BUDGET = 900;
 
 export const VEHICULES = [
-  { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 250, kw: 158, masse: 1090, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.12, res: 170, conso: 0.96, robust: 0.9, larg: 1.75,
+  { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1090, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.12, res: 170, conso: 0.96, robust: 0.9, larg: 1.75,
     desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
-  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 340, kw: 272, masse: 1530, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.17, res: 320, conso: 1.04, robust: 1, larg: 2.05,
+  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 272, masse: 1530, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.17, res: 320, conso: 1.04, robust: 1, larg: 2.05,
     desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses'], moins: ['Motricité en côte, sable et boue'] },
-  { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 390, kw: 262, masse: 1840, cda: 1.3, vmax: 46, mot: 4, emp: 2.8, travel: 1, res: 340, conso: 1.08, robust: 1.08, larg: 2.0,
+  { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 370, kw: 268, masse: 1840, cda: 1.3, vmax: 46, mot: 4, emp: 2.8, travel: 1, res: 340, conso: 1.08, robust: 1.08, larg: 2.0,
     desc: 'Le choix polyvalent : à l’aise partout, sans point faible. Idéal pour débuter.', plus: ['Polyvalent', 'Bonne motricité'], moins: ['Aucun domaine où il domine'] },
-  { id: 'harmattan', nom: 'Harmattan', type: 'Pick-up V8', cout: 440, kw: 305, masse: 2030, cda: 1.45, vmax: 47, mot: 4, emp: 3.0, travel: 1.03, res: 430, conso: 1.2, robust: 1.28, larg: 2.1,
+  { id: 'harmattan', nom: 'Harmattan', type: 'Pick-up V8', cout: 410, kw: 305, masse: 2030, cda: 1.45, vmax: 47, mot: 4, emp: 3.0, travel: 1.03, res: 430, conso: 1.2, robust: 1.28, larg: 2.1,
     desc: 'Puissant et increvable, mais lourd et gourmand. Fait pour attaquer longtemps.', plus: ['Puissance', 'Très robuste'], moins: ['Lourd dans les virages', 'Consommation'] },
 ];
 
@@ -26,27 +26,27 @@ export function effets(o) {
 }
 export const OPTIONS = {
   moteur: { nom: 'Préparation moteur', choix: [
-    opt('fiable', 'Endurance', 0, 'Moins puissant, mais dure plus longtemps.', { kw: 0.93, usure: 0.7, conso: 0.96 }),
-    opt('standard', 'Standard', 30, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
-    opt('course', 'Course', 90, 'Plus puissant, mais s’use plus vite et boit davantage.', { kw: 1.09, usure: 1.4, conso: 1.07 }) ] },
+    opt('fiable', 'Endurance', 0, 'Moins puissant, mais dure plus longtemps.', { kw: 0.91, usure: 0.75, conso: 0.96 }),
+    opt('standard', 'Standard', 15, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
+    opt('course', 'Course', 40, 'Plus puissant, mais s’use plus vite et boit davantage.', { kw: 1.13, usure: 1.35, conso: 1.07 }) ] },
   suspension: { nom: 'Suspension', choix: [
     opt('route', 'Ferme', 20, 'Plus d’adhérence en virage, mais tape sur les chemins cassants.', { travel: 0.92, grip: 1.035 }),
     opt('mixte', 'Mixte', 40, 'Compromis.', { travel: 1, grip: 1 }),
     opt('raid', 'Grand raid', 100, 'Avale les trous et protège la mécanique. Un peu molle en virage.', { travel: 1.13, grip: 0.985 }) ] },
   protection: { nom: 'Protections', choix: [
     opt('legere', 'Légères', 0, 'Aucun poids en plus.', { kg: 0, robust: 1 }),
-    opt('blindee', 'Renforcées', 45, 'Réduit nettement les dégâts des chocs.', { kg: 70, robust: 1.3 }) ] },
+    opt('blindee', 'Renforcées', 25, 'Réduit nettement les dégâts des chocs.', { kg: 60, robust: 1.5 }) ] },
   reservoir: { nom: 'Réservoir', choix: [
     opt('court', 'Standard', 0, 'Capacité d’origine.', { res: 1, kg: 0 }),
-    opt('long', 'Longue distance', 40, 'Permet de sauter un bivouac.', { res: 1.35, kg: 25 }) ] },
+    opt('long', 'Longue distance', 20, 'Permet de sauter un bivouac.', { res: 1.35, kg: 25 }) ] },
   phares: { nom: 'Éclairage', choix: [
     opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 27 }),
     opt('rampe', 'Rampe LED', 40, 'Rouler correctement la nuit.', { nuit: 33 }),
-    opt('laser', 'Laser longue portée', 85, 'La nuit ne ralentit presque plus.', { nuit: 41 }) ] },
+    opt('laser', 'Laser longue portée', 95, 'La nuit ne ralentit presque plus.', { nuit: 41 }) ] },
   pieces: { nom: 'Pièces embarquées', choix: [
     opt('mini', 'Trousse légère', 0, 'Réparations en bord de route très lentes.', { rep: 0.6, kg: 0 }),
-    opt('kit', 'Kit raid', 30, 'Réparations correctes en bord de route.', { rep: 1, kg: 35 }),
-    opt('atelier', 'Atelier mobile', 65, 'Réparations rapides partout.', { rep: 1.5, kg: 80 }) ] },
+    opt('kit', 'Kit raid', 20, 'Réparations correctes en bord de route.', { rep: 1, kg: 35 }),
+    opt('atelier', 'Atelier mobile', 45, 'Réparations rapides partout.', { rep: 1.5, kg: 80 }) ] },
 };
 
 // Coefficients par surface : sable, gravier, roche, terre, terre dure, goudron
@@ -60,17 +60,17 @@ export const iPneu = (id) => Math.max(0, PNEUS.findIndex((p) => p.id === id));
 
 // vit : niveau de pilotage ; endu : résistance à la fatigue ; froid : régularité ; meca : ménage et répare
 export const PILOTES = [
-  { id: 'lenoir', nom: 'Alix Lenoir', cout: 40, vit: 0.955, endu: 1, froid: 1, meca: 1, desc: 'Débute au plus haut niveau, régulier et sans mauvaise habitude.' },
-  { id: 'benali', nom: 'Sami Benali', cout: 110, vit: 0.98, endu: 1.3, froid: 1.1, meca: 1, desc: 'Infatigable : tient très longtemps sans repos.' },
-  { id: 'okafor', nom: 'Dara Okafor', cout: 120, vit: 0.98, endu: 1.05, froid: 1.1, meca: 1.3, desc: 'Ancien mécano : ménage la voiture et répare vite.' },
-  { id: 'lindqvist', nom: 'Kim Lindqvist', cout: 150, vit: 1.0, endu: 1.05, froid: 1.45, meca: 1, desc: 'Sang-froid à toute épreuve, presque jamais d’erreur.' },
-  { id: 'valtez', nom: 'Noa Valtez', cout: 180, vit: 1.03, endu: 0.88, froid: 0.8, meca: 0.95, desc: 'Le plus rapide du plateau, mais fatigue vite et prend des risques.' },
+  { id: 'lenoir', nom: 'Alix Lenoir', cout: 30, vit: 0.955, endu: 1, froid: 0.93, meca: 1, desc: 'Débute au plus haut niveau : encore lent et irrégulier, mais bon marché.' },
+  { id: 'benali', nom: 'Sami Benali', cout: 110, vit: 0.975, endu: 1.2, froid: 1.05, meca: 1, desc: 'Infatigable : tient très longtemps sans repos.' },
+  { id: 'okafor', nom: 'Dara Okafor', cout: 100, vit: 0.985, endu: 1.05, froid: 1.1, meca: 1.3, desc: 'Ancien mécano : ménage la voiture et répare vite.' },
+  { id: 'lindqvist', nom: 'Kim Lindqvist', cout: 160, vit: 1.0, endu: 1.05, froid: 1.45, meca: 1, desc: 'Sang-froid à toute épreuve, presque jamais d’erreur.' },
+  { id: 'valtez', nom: 'Noa Valtez', cout: 140, vit: 1.05, endu: 1, froid: 1.15, meca: 0.95, desc: 'Le plus rapide du plateau, mais roule tout près de la limite : beaucoup de temps gagné, beaucoup de casse.' },
 ];
 export const COPILOTES = [
   { id: 'petit', nom: 'Lou Petit', cout: 20, nav: 0.9, meca: 0.95, endu: 1, desc: 'Lecture correcte des notes.' },
-  { id: 'haddad', nom: 'Nour Haddad', cout: 70, nav: 1.35, meca: 0.95, endu: 1, desc: 'Ne se trompe quasiment jamais de chemin.' },
-  { id: 'costa', nom: 'Andrea Costa', cout: 70, nav: 1, meca: 1.35, endu: 1, desc: 'Mécanicien : réparations nettement plus rapides.' },
-  { id: 'moreau', nom: 'Charlie Moreau', cout: 80, nav: 1.1, meca: 1, endu: 1.22, desc: 'Prend soin du pilote, qui se fatigue moins.' },
+  { id: 'haddad', nom: 'Nour Haddad', cout: 60, nav: 1.35, meca: 0.95, endu: 1, desc: 'Ne se trompe quasiment jamais de chemin.' },
+  { id: 'costa', nom: 'Andrea Costa', cout: 40, nav: 1, meca: 1.35, endu: 1, desc: 'Mécanicien : réparations nettement plus rapides.' },
+  { id: 'moreau', nom: 'Charlie Moreau', cout: 75, nav: 1, meca: 1, endu: 1.1, desc: 'Prend soin du pilote, qui se fatigue moins.' },
 ];
 
 export const CLES_OPTIONS = Object.keys(OPTIONS);
