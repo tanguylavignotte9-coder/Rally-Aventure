@@ -1,7 +1,7 @@
 // Graphiques du parcours (SVG), avec lecture au survol ou au doigt.
+import { ALLURES } from '/shared/model.js';
 import { s, h, montrerBulle, cacherBulle, COUL_SURF } from '/util.js';
 import { SURFACES, STEP } from '/shared/route.js';
-import { ALLURES } from '/shared/model.js';
 
 const suivre = (svg, f) => {
   const m = (e) => { const r = svg.getBoundingClientRect(); f((e.clientX - r.left) / r.width, e); };

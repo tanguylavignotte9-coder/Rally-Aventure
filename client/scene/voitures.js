@@ -1,7 +1,7 @@
 // Modèles des voitures, générés par le code. L'avant est vers +x, la droite vers +z.
 // Carrosserie : sections transversales balayées le long de x, avec de vrais passages de roue.
 import * as T from 'three';
-import { fusion, M4, C, box, cyl, boule, tube, plat } from './formes.js';
+import { fusion, M4, box, cyl, boule, tube } from './formes.js';
 import { clamp, lerp, smooth } from '/shared/rng.js';
 
 // Mesures en mètres. haut : ligne de capot et de ceinture ; larg : demi-largeur ; roues : [x arrière, x avant, rayon, demi-voie]

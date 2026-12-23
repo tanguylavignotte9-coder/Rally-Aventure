@@ -21,7 +21,7 @@ for (let k = 0; !bloquee && Date.now() - t0 < mur && cars.some((c) => c.etat !==
 }
 console.log(`calcul ${(Date.now() - t0) / 1000}s, dépassements en piste ${doubles}, contacts ${R.nbContacts || 0}, hors chemin ${(100 * bord / tot).toFixed(2)} %, glisse ${(100 * gliss / tot).toFixed(1)} %`);
 console.log('vitesse moyenne :', surfT.map((q, i) => `${SURFACES[i].id} ${(q[0] / q[1] * 3.6).toFixed(0)}`).join(', '));
-for (const [i, c] of cars.entries()) console.log([c.nom.padEnd(18), c.f.type.padEnd(9), c.f.pil.id.padEnd(9), 'réel ' + h(c.tFin ?? R.t), 'arrêts ' + h(c.tArret), '(prévu ' + h(est[i].tempsArret) + ')', 'vmax ' + Math.round(c.vmaxVue * 3.6), 'fatigue ' + c.e.fatigue.toFixed(2), 'pneus ' + c.e.usure.toFixed(2), 'dégâts ' + Object.values(c.e.dmg).map((x) => x.toFixed(2)).join(' '), 'essence ' + Math.round(c.e.fuel)].join('  '));
+for (const [i, c] of cars.entries()) console.log([c.nom.padEnd(18), c.f.type.padEnd(9), 'réel ' + h(c.tFin ?? R.t), 'arrêts ' + h(c.tArret), '(prévu ' + h(est[i].tempsArret) + ')', 'vmax ' + Math.round(c.vmaxVue * 3.6), 'fatigue ' + c.e.fatigue.toFixed(2), 'pneus ' + c.e.usure.toFixed(2), 'dégâts ' + Object.values(c.e.dmg).map((x) => x.toFixed(2)).join(' '), 'essence ' + Math.round(c.e.fuel)].join('  '));
 console.log(cpt);
 if (limite < 1e9) { const p = cars.map((c, i) => c.tFin / est[i].secteurs.filter((q) => route.secteurs[q.i].s1 <= limite).at(-1)?.tFin); console.log('réel / estimé :', p.map((x) => x.toFixed(3)).join(' ')); }
 else console.log('réel / estimé :', cars.map((c, i) => (c.tFin / est[i].total).toFixed(3)).join(' '));

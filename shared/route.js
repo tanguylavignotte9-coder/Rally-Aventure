@@ -19,17 +19,18 @@ const [SABLE, GRAVIER, ROCHE, TERRE, DUR, GOUDRON] = [0, 1, 2, 3, 4, 5];
 
 // La course suit TOUJOURS une route ou un chemin tracé et bordé : aucun biome n'est une zone ouverte.
 // Un biome fixe le type de chemin (surface, demi-largeur hw, virages) et le décor autour.
+// temp : écart de température ; brume et sable : part du brouillard et du vent de sable que la région laisse se former
 // rough : 0 lisse … 1 très cassant ; r : rayon des virages ; gap : lignes droites ; nav : bifurcations piégeuses
 export const BIOMES = [
-  { id: 'dunes', nom: 'Piste des dunes', surf: SABLE, alt: DUR, altP: 0.3, rough: 0.22, hw: 4.6, r: [35, 180], gap: [40, 280], ang: [0.4, 1.6], mont: 0, hill: 18, dune: 6.5, veg: 0.05, nav: 0.9 },
-  { id: 'piste', nom: 'Piste du désert', surf: GRAVIER, alt: TERRE, altP: 0.3, rough: 0.27, hw: 4.8, r: [60, 420], gap: [120, 900], ang: [0.2, 1.1], mont: 10, hill: 25, dune: 0, veg: 0.5, nav: 0.5 },
-  { id: 'rocaille', nom: 'Chemin de rocaille', surf: ROCHE, alt: GRAVIER, altP: 0.35, rough: 0.62, hw: 4.2, r: [25, 130], gap: [40, 280], ang: [0.4, 1.5], mont: 25, hill: 30, dune: 0, veg: 0.35, nav: 0.8 },
-  { id: 'montagne', nom: 'Route de montagne', surf: GRAVIER, alt: GOUDRON, altP: 0.4, rough: 0.33, hw: 3.9, r: [14, 85], gap: [25, 230], ang: [0.6, 2.7], mont: 210, hill: 30, dune: 0, veg: 0.8, nav: 0.3 },
-  { id: 'oued', nom: 'Chemin des gorges', surf: GRAVIER, alt: SABLE, altP: 0.35, rough: 0.48, hw: 4.3, r: [28, 140], gap: [30, 220], ang: [0.4, 1.5], mont: 70, hill: 14, dune: 0, veg: 1.1, nav: 0.7 },
-  { id: 'chott', nom: 'Chaussée du lac salé', surf: DUR, alt: GRAVIER, altP: 0.2, rough: 0.13, hw: 5.2, r: [150, 700], gap: [300, 1600], ang: [0.15, 0.7], mont: 0, hill: 1.5, dune: 0, veg: 0, nav: 0.3 },
-  { id: 'savane', nom: 'Piste de savane', surf: TERRE, alt: GRAVIER, altP: 0.2, rough: 0.33, hw: 4.6, r: [35, 260], gap: [70, 520], ang: [0.3, 1.4], mont: 0, hill: 20, dune: 0, veg: 2, nav: 0.7 },
-  { id: 'foret', nom: 'Chemin forestier', surf: TERRE, alt: GRAVIER, altP: 0.45, rough: 0.36, hw: 3.9, r: [22, 150], gap: [35, 320], ang: [0.4, 1.7], mont: 45, hill: 28, dune: 0, veg: 5, nav: 0.9 },
-  { id: 'plaine', nom: 'Route des plaines', surf: GOUDRON, alt: GRAVIER, altP: 0.35, rough: 0.1, hw: 4.2, r: [70, 450], gap: [150, 1000], ang: [0.25, 1.4], mont: 0, hill: 16, dune: 0, veg: 1.2, nav: 0.4 },
+  { id: 'dunes', nom: 'Piste des dunes', surf: SABLE, alt: DUR, altP: 0.3, rough: 0.22, hw: 4.6, r: [35, 180], gap: [40, 280], ang: [0.4, 1.6], mont: 0, hill: 18, dune: 6.5, veg: 0.05, nav: 0.9, temp: 4, brume: 0, sable: 1 },
+  { id: 'piste', nom: 'Piste du désert', surf: GRAVIER, alt: TERRE, altP: 0.3, rough: 0.27, hw: 4.8, r: [60, 420], gap: [120, 900], ang: [0.2, 1.1], mont: 10, hill: 25, dune: 0, veg: 0.5, nav: 0.5, temp: 3, brume: 0.1, sable: 0.9 },
+  { id: 'rocaille', nom: 'Chemin de rocaille', surf: ROCHE, alt: GRAVIER, altP: 0.35, rough: 0.62, hw: 4.2, r: [25, 130], gap: [40, 280], ang: [0.4, 1.5], mont: 25, hill: 30, dune: 0, veg: 0.35, nav: 0.8, temp: 1, brume: 0.3, sable: 0.4 },
+  { id: 'montagne', nom: 'Route de montagne', surf: GRAVIER, alt: GOUDRON, altP: 0.4, rough: 0.33, hw: 3.9, r: [14, 85], gap: [25, 230], ang: [0.6, 2.7], mont: 210, hill: 30, dune: 0, veg: 0.8, nav: 0.3, temp: -7, brume: 0.9, sable: 0 },
+  { id: 'oued', nom: 'Chemin des gorges', surf: GRAVIER, alt: SABLE, altP: 0.35, rough: 0.48, hw: 4.3, r: [28, 140], gap: [30, 220], ang: [0.4, 1.5], mont: 70, hill: 14, dune: 0, veg: 1.1, nav: 0.7, temp: 0, brume: 0.8, sable: 0.2 },
+  { id: 'chott', nom: 'Chaussée du lac salé', surf: DUR, alt: GRAVIER, altP: 0.2, rough: 0.13, hw: 5.2, r: [150, 700], gap: [300, 1600], ang: [0.15, 0.7], mont: 0, hill: 1.5, dune: 0, veg: 0, nav: 0.3, temp: 2, brume: 0.5, sable: 0.8 },
+  { id: 'savane', nom: 'Piste de savane', surf: TERRE, alt: GRAVIER, altP: 0.2, rough: 0.33, hw: 4.6, r: [35, 260], gap: [70, 520], ang: [0.3, 1.4], mont: 0, hill: 20, dune: 0, veg: 2, nav: 0.7, temp: 2, brume: 0.5, sable: 0.25 },
+  { id: 'foret', nom: 'Chemin forestier', surf: TERRE, alt: GRAVIER, altP: 0.45, rough: 0.36, hw: 3.9, r: [22, 150], gap: [35, 320], ang: [0.4, 1.7], mont: 45, hill: 28, dune: 0, veg: 5, nav: 0.9, temp: -3, brume: 1, sable: 0 },
+  { id: 'plaine', nom: 'Route des plaines', surf: GOUDRON, alt: GRAVIER, altP: 0.35, rough: 0.1, hw: 4.2, r: [70, 450], gap: [150, 1000], ang: [0.25, 1.4], mont: 0, hill: 16, dune: 0, veg: 1.2, nav: 0.4, temp: -1, brume: 0.9, sable: 0 },
 ];
 
 export const NB_SECTEURS = 24, SECTEURS_PAR_ETAPE = 3;

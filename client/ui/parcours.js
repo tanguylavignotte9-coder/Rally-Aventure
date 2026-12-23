@@ -1,8 +1,10 @@
 // Parcours en détail : carte, étapes, profil et roadbook. Le plan se règle dans Préparer / Stratégie (preparer.js).
-import { h, bulle, heure } from '/util.js';
+import { h, bulle, vers } from '/util.js';
 import { STEP, notesRoadbook, SURFACES, SECTEURS_PAR_ETAPE } from '/shared/route.js';
 import { profil, camembert } from './graphes.js';
-import { previsions, conseils, difficulte, lieuEtape, tracerRoute, cadrer, icone } from './secteur.js';
+import { phrase } from './meteo.js';
+import { mot } from '/shared/echelles.js';
+import { previsions, traits, difficulte, lieuEtape, tracerRoute, cadrer, icone, conseils } from './secteur.js';
 
 export function vueParcours(el, app) {
   let sel = 0, niveau = 1, route, canvas, points = [];
@@ -42,7 +44,7 @@ export function vueParcours(el, app) {
       const ter = {}; for (const q of l) for (const t of q.terrain) ter[t.nom] = (ter[t.nom] || 0) + t.p; const diff = Math.round(l.reduce((t, q) => t + q.difficulte, 0) / l.length);
       return h('button.etape-carte', { onclick: () => { choisir(k * SECTEURS_PAR_ETAPE); detail.scrollIntoView({ behavior: 'smooth' }); } }, camembert(moyenne(l), { taille: 52, legende: false }),
         h('span', {}, h('b', {}, `${k + 1}. ${lieu(k - 1)} → ${lieu(k)}`), h('span.muet.petit', {}, Object.entries(ter).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n.toLowerCase()).join(', ')),
-          h('span.petit', {}, difficulte(diff), ` ${nb((l.at(-1).s1 - l[0].s0) / 1000)} km, passage vers ${heure(app.passage(l[0].i))}`)));
+          h('span.petit', {}, difficulte(diff), ` ${nb((l.at(-1).s1 - l[0].s0) / 1000)} km, passage vers ${vers(app.passage(l[0].i))}`)));
     })));
     detailler(); dessinerCarte();
   }
@@ -54,7 +56,8 @@ export function vueParcours(el, app) {
       h('div.duo', { style: 'margin-top:16px' },
         h('div', {}, h('h3', {}, `Secteur ${sel + 1} · ${q.nom}`), h('p', {}, difficulte(q.difficulte), ` ${q.terrain.map((t) => t.nom.toLowerCase()).join(', ')}`), camembert(q.surf),
           profil(route, q.s0, q.s1, { hauteur: 170, marqueurs: route.dangers.filter((d) => d.niveau === 3 && d.s >= q.s0 && d.s < q.s1).map((d) => ({ s: d.s, c: '#ff6257', w: 2 })) }), h('p.petit.muet', {}, 'Traits rouges : dangers majeurs.'),
-          h('div.stats', { style: 'margin:14px 0' }, ...[[`${Math.round((q.s1 - q.s0) / 1000)} km`, 'distance'], [`${q.deniv} m`, 'dénivelé positif'], [String(q.virages), 'virages serrés'], [`${q.dangers} dont ${q.dangers3} majeurs`, 'dangers'], [`${Math.round(m.risque * 100)} %`, `risque de pluie vers ${heure(m.hp)}`], [`${m.temp} °C`, m.nuit ? 'de nuit' : 'de jour']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
+          h('div.stats', { style: 'margin:14px 0' }, ...[[`${Math.round((q.s1 - q.s0) / 1000)} km`, 'distance'], [`${q.deniv} m`, 'de montée'], [`${q.dangers} dont ${q.dangers3} majeurs`, 'dangers'], [String(q.virages), 'virages serrés']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
+          traits(route, q), h('h3', {}, `Météo vers ${vers(m.hp)}`), h('p', {}, `${phrase(m)}, ${mot('temperature', m.temp)} (${m.temp} °C), ${m.nuit ? 'de nuit' : 'de jour'}. Prévision ${mot('confiance', m.confiance)}.`),
           h('h3', {}, 'L’avis du copilote'), h('ul', { style: 'padding-left:20px;margin:8px 0' }, ...conseils(q, m).map((c) => h('li', {}, c))), h('button', { onclick: () => app.reglerSecteur(sel) }, avant() ? 'Régler ce secteur dans mon plan' : 'Voir ce secteur dans ma stratégie')),
         h('div', {}, h('div.rang', { style: 'margin-bottom:10px' }, h('h3', {}, 'Roadbook'), h('div.segment.pousse', {}, ...[[1, 'Essentiel'], [0, 'Complet'], [2, 'Dangers']].map(([n, t]) => h('button', { 'aria-pressed': niveau === n, onclick: () => { niveau = n; detailler(); } }, t)))),
           h('div.tablewrap', {}, h('ol.notes', {}, ...notes.slice(0, 400).map((n) => h(`li.n${n.niveau}`, {}, h('b', {}, `km ${(n.s / 1000).toFixed(1).replace('.', ',')}`), icone(n), h('span', {}, n.txt), h('span.muet.petit', {}, n.type === 'virage' ? `rayon ${Math.round(n.r)} m` : n.type === 'danger' ? ['', 'prudence', 'ralentir', 'très dangereux'][n.niveau] : '')))))))

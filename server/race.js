@@ -5,6 +5,7 @@ import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan } from '../shared/model.js';
+import { meteo, temps } from '../shared/weather.js';
 import { COURSE } from '../shared/regles.js';
 
 const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
@@ -56,8 +57,13 @@ export class Race {
     if (this.vitesse > 1) this.dette = Math.min(this.dette, 2);
     if (this.cars.every((c) => c.etat === 'fini')) { this.phase = 'fin'; this.finReelle = Date.now(); const g = this.classement()[0].car; this.evt(g, 'remporte la course !', 'arrivee'); this.onPhase?.(); }
   }
+  /** Météo sur la tête de course, annoncée à tous quand elle change vraiment. */
+  annoncerMeteo() {
+    if (this.t < (this.tMeteo ?? 0)) return; this.tMeteo = this.t + 60; const c = this.cars.reduce((a, x) => (x.etat !== 'fini' && (!a || x.s > a.s) ? x : a), null); if (!c) return;
+    const T = temps(meteo(this.route, c.s, this.heureActuelle)); if (T.gene && T.id !== this.ciel) { this.evt(null, `Météo : ${T.nom.toLowerCase()} sur la tête de course, km ${Math.round(c.s / 1000)}`, 'meteo'); this.tMeteo = this.t + 1800; } this.ciel = T.id;
+  }
   surveiller() {
-    const C = this.cars;
+    const C = this.cars; this.annoncerMeteo();
     for (let a = 0; a < C.length; a++) for (let b = a + 1; b < C.length; b++) {
       const A = C[a], B = C[b], d = A.s - B.s; if (Math.abs(d) < 7 || A.etat === 'attente' || B.etat === 'attente') continue;
       const key = a * 64 + b, s = Math.sign(d), p = this.ordre.get(key); this.ordre.set(key, s);
@@ -102,7 +108,7 @@ export class Race {
     return {
       seed: this.seed, empreinte: this.empreinte, longueurKm: this.route.longueurKm, phase: this.phase, departPrevu: this.departPrevu, heureDepart: this.heureDepart, vitesse: this.vitesse,
       inscrits: [...this.inscrits].map(([j, x]) => ({ joueur: j, equipe: x.equipe, couleur: x.couleur })),
-      cars: this.cars.map((c) => ({ id: c.id, nom: c.nom, joueur: c.joueur, couleur: c.couleur, numero: c.numero, type: c.f.type, larg: c.f.larg, tDepart: c.tDepart, pilote: c.f.pil.nom, copilote: c.f.cop.nom })),
+      cars: this.cars.map((c) => ({ id: c.id, nom: c.nom, joueur: c.joueur, couleur: c.couleur, numero: c.numero, type: c.f.type, larg: c.f.larg, tDepart: c.tDepart, modele: c.f.v.nom })),
     };
   }
   live() {

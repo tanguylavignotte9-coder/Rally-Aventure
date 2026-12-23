@@ -1,8 +1,8 @@
-// Matériel, équipages, budget. Les coûts sont en k€.
+// Matériel et budget. Tous les équipages se valent : seuls le matériel et la stratégie font la différence. Les coûts sont en k€.
 import { clamp } from './rng.js';
 import { RESERVE } from './regles.js';
 
-export const BUDGET = 900;
+export const BUDGET = 740;
 
 export const VEHICULES = [
   { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1090, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.12, res: 170, conso: 0.96, robust: 0.9, larg: 1.75,
@@ -58,38 +58,22 @@ export const PNEUS = [
 ];
 export const iPneu = (id) => Math.max(0, PNEUS.findIndex((p) => p.id === id));
 
-// vit : niveau de pilotage ; endu : résistance à la fatigue ; froid : régularité ; meca : ménage et répare
-export const PILOTES = [
-  { id: 'lenoir', nom: 'Alix Lenoir', cout: 30, vit: 0.955, endu: 1, froid: 0.93, meca: 1, desc: 'Débute au plus haut niveau : encore lent et irrégulier, mais bon marché.' },
-  { id: 'benali', nom: 'Sami Benali', cout: 110, vit: 0.975, endu: 1.2, froid: 1.05, meca: 1, desc: 'Infatigable : tient très longtemps sans repos.' },
-  { id: 'okafor', nom: 'Dara Okafor', cout: 100, vit: 0.985, endu: 1.05, froid: 1.1, meca: 1.3, desc: 'Ancien mécano : ménage la voiture et répare vite.' },
-  { id: 'lindqvist', nom: 'Kim Lindqvist', cout: 160, vit: 1.0, endu: 1.05, froid: 1.45, meca: 1, desc: 'Sang-froid à toute épreuve, presque jamais d’erreur.' },
-  { id: 'valtez', nom: 'Noa Valtez', cout: 140, vit: 1.05, endu: 1, froid: 1.15, meca: 0.95, desc: 'Le plus rapide du plateau, mais roule tout près de la limite : beaucoup de temps gagné, beaucoup de casse.' },
-];
-export const COPILOTES = [
-  { id: 'petit', nom: 'Lou Petit', cout: 20, nav: 0.9, meca: 0.95, endu: 1, desc: 'Lecture correcte des notes.' },
-  { id: 'haddad', nom: 'Nour Haddad', cout: 60, nav: 1.35, meca: 0.95, endu: 1, desc: 'Ne se trompe quasiment jamais de chemin.' },
-  { id: 'costa', nom: 'Andrea Costa', cout: 40, nav: 1, meca: 1.35, endu: 1, desc: 'Mécanicien : réparations nettement plus rapides.' },
-  { id: 'moreau', nom: 'Charlie Moreau', cout: 75, nav: 1, meca: 1, endu: 1.1, desc: 'Prend soin du pilote, qui se fatigue moins.' },
-];
-
 export const CLES_OPTIONS = Object.keys(OPTIONS);
 const find = (l, id) => l.find((e) => e.id === id) ?? l[0];
 
-export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'raid', protection: 'blindee', reservoir: 'court', phares: 'rampe', pieces: 'kit', secours: 2, pilote: 'okafor', copilote: 'haddad', pneuDepart: 'mixte', stock: { sable: 1, mixte: 4, dur: 2, boue: 0 } };
+export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'raid', protection: 'blindee', reservoir: 'court', phares: 'rampe', pieces: 'kit', secours: 2, pneuDepart: 'mixte', stock: { sable: 1, mixte: 4, dur: 2, boue: 0 } };
 
 export function nettoyerSetup(x = {}) {
   const o = {}, d = SETUP_DEFAUT, id = (l, v, def) => (l.some((e) => e.id === v) ? v : def);
   o.vehicule = id(VEHICULES, x.vehicule, d.vehicule);
   for (const k of CLES_OPTIONS) o[k] = id(OPTIONS[k].choix, x[k], d[k]);
-  o.pilote = id(PILOTES, x.pilote, d.pilote); o.copilote = id(COPILOTES, x.copilote, d.copilote);
   o.pneuDepart = id(PNEUS, x.pneuDepart, d.pneuDepart);
   o.secours = clamp(Math.round(+x.secours || 0), 0, RESERVE.secoursMax);
   o.stock = {}; for (const p of PNEUS) o.stock[p.id] = clamp(Math.round(+(x.stock?.[p.id] ?? d.stock[p.id]) || 0), 0, RESERVE.trainsMax);
   return o;
 }
 export function coutSetup(s) {
-  let c = find(VEHICULES, s.vehicule).cout + find(PILOTES, s.pilote).cout + find(COPILOTES, s.copilote).cout + s.secours * RESERVE.secoursCout;
+  let c = find(VEHICULES, s.vehicule).cout + s.secours * RESERVE.secoursCout;
   for (const k of CLES_OPTIONS) c += find(OPTIONS[k].choix, s[k]).cout;
   for (const p of PNEUS) c += (s.stock[p.id] || 0) * RESERVE.trainCout;
   return c;
@@ -99,15 +83,13 @@ export function coutSetup(s) {
 export function fiche(setup) {
   const v = find(VEHICULES, setup.vehicule), o = {};
   for (const k of CLES_OPTIONS) o[k] = find(OPTIONS[k].choix, setup[k]);
-  const pil = find(PILOTES, setup.pilote), cop = find(COPILOTES, setup.copilote);
   return {
-    v, pil, cop, type: v.id,
+    v, type: v.id,
     kw: v.kw * o.moteur.kw, masse: v.masse + 170 + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * RESERVE.secoursKg,
     cda: v.cda, vmax: v.vmax, mot: v.mot, L: v.emp, a: v.emp * (v.mot === 2 ? 0.56 : 0.5), h: 0.72, larg: v.larg, long: v.emp + 1.35,
     travel: v.travel * o.suspension.travel, grip: o.suspension.grip,
     res: Math.round(v.res * o.reservoir.res), conso: v.conso * o.moteur.conso,
     robust: v.robust, chocs: v.robust * o.protection.robust, usMoteur: o.moteur.usure,
     nuit: o.phares.nuit, rep: o.pieces.rep, secours: setup.secours,
-    vit: pil.vit, endu: pil.endu * cop.endu, froid: pil.froid, soin: pil.meca, meca: (pil.meca + cop.meca) / 2, nav: cop.nav,
   };
 }

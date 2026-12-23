@@ -38,7 +38,7 @@ export class Traces {
 }
 export class Pluie {
   constructor(scene) { const n = 1500, P = new Float32Array(n * 6); this.b = Array.from({ length: n }, () => [Math.random() * 50 - 25, Math.random() * 22, Math.random() * 50 - 25]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); this.m = new T.LineSegments(g, new T.LineBasicMaterial({ color: '#b9c8d2', transparent: true, opacity: 0.32, depthWrite: false })); this.m.frustumCulled = false; scene.add(this.m); this.t = 0; }
-  maj(dt, cam, force) { this.m.visible = force > 0.05; if (!this.m.visible) return; this.t += dt * 17; const a = this.m.geometry.attributes.position, n = Math.floor(this.b.length * force); this.m.geometry.setDrawRange(0, n * 2); for (let i = 0; i < n; i++) { const [x, y, z] = this.b[i], X = cam.x + ((((x - cam.x) % 50) + 75) % 50) - 25, Z = cam.z + ((((z - cam.z) % 50) + 75) % 50) - 25, Y = cam.y - 9 + ((((y - this.t) % 22) + 22) % 22); a.setXYZ(i * 2, X, Y, Z); a.setXYZ(i * 2 + 1, X + 0.06, Y + 0.6, Z); } a.needsUpdate = true; }
+  maj(dt, cam, force, vent = 0.3) { this.m.visible = force > 0.05; if (!this.m.visible) return; this.t += dt * 17; const a = this.m.geometry.attributes.position, n = Math.floor(this.b.length * force); this.m.geometry.setDrawRange(0, n * 2); for (let i = 0; i < n; i++) { const [x, y, z] = this.b[i], X = cam.x + ((((x - cam.x) % 50) + 75) % 50) - 25, Z = cam.z + ((((z - cam.z) % 50) + 75) % 50) - 25, Y = cam.y - 9 + ((((y - this.t) % 22) + 22) % 22); a.setXYZ(i * 2, X, Y, Z); a.setXYZ(i * 2 + 1, X - 0.4 * vent, Y + 0.6, Z); } a.needsUpdate = true; }
 }
 
 /** Moteur synthétisé, coupé par défaut. */

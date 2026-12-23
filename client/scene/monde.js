@@ -1,7 +1,7 @@
 // Monde 3D : relief par tuiles, ruban de route, décor, ciel. L'origine flotte avec la caméra
 // (le parcours fait plus de 1000 km, bien trop pour la précision des cartes graphiques).
 import * as T from 'three';
-import { STEP, BIOMES, SURFACES, baseHeight, melange, LIGNE_DEPART, reliefDanger } from '/shared/route.js';
+import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
@@ -306,12 +306,17 @@ export class Monde {
   lumiere(m, dt) {
     const jour = 1 - m.nuit, bas = clamp(1 - Math.abs(m.soleil - 0.08) / 0.34, 0, 1), couv = clamp(m.nuages * 0.55 + m.pluie * 0.5, 0, 1), mix = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t);
     const haut = mix('#0a1430', '#2f72b8', jour).lerp(new T.Color('#41527c'), bas * 0.4).lerp(mix('#0a0d14', '#7e8d97', jour), couv * 0.75), hor = mix('#24345a', '#bcd2dc', jour).lerp(new T.Color('#f0a066'), bas * 0.75).lerp(mix('#10141b', '#a4abae', jour), couv * 0.75);
-    const U = this.uC; U.haut.value.copy(haut); U.bas.value.copy(hor); U.nuit.value = m.nuit; U.nuages.value = couv; U.temps.value += dt; U.halo.value.set(bas > 0.3 ? '#ff9a50' : '#ffe2b0').multiplyScalar(jour);
+    // Brouillard et sable en suspension : le ciel et l'horizon prennent leur couleur, la vue se bouche
+    const brume = m.brume ?? 0, sable = m.sable ?? 0; if (brume > 0) { const g = mix('#141a22', '#c3cbcc', jour); haut.lerp(g, brume * 0.9); hor.lerp(g, brume); } if (sable > 0) { const g = mix('#1c150e', '#c79a62', jour); haut.lerp(g, sable * 0.85); hor.lerp(g, sable); }
+    // Éclairs : brefs, irréguliers, seulement sous les gros orages
+    this.eclair = Math.max(0, (this.eclair ?? 0) - dt * 5); if (m.pluie > 0.72 && Math.random() < dt * 0.09) this.eclair = 1;
+    if (this.eclair > 0) haut.lerp(new T.Color('#c9d6ff'), this.eclair * 0.5);
+    const U = this.uC; U.haut.value.copy(haut); U.bas.value.copy(hor); U.nuit.value = m.nuit; U.nuages.value = couv * (1 - Math.max(brume, sable)); U.temps.value += dt; U.halo.value.set(bas > 0.3 ? '#ff9a50' : '#ffe2b0').multiplyScalar(jour);
     const az = ((m.heure - 6) / 14) * Math.PI, el = Math.max(0.09, m.soleil * 1.05), dir = new T.Vector3(Math.cos(az), 0, 0.55); if (m.nuit > 0.9) dir.set(-0.4, 0, 0.7); dir.normalize().multiplyScalar(Math.cos(Math.asin(Math.min(0.97, m.nuit > 0.9 ? 0.6 : el)))); dir.y = m.nuit > 0.9 ? 0.6 : Math.min(0.97, el); dir.normalize();
     U.soleil.value.copy(new T.Vector3(dir.x, m.nuit > 0.9 ? -1 : m.soleil * 1.05, dir.z).normalize());
-    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#7f9bd8', '#fff1dc', jour)).lerp(new T.Color('#ff9f58'), bas * jour * 0.65); this.soleil.intensity = lerp(1.15, 3.1, jour) * (1 - couv * 0.72);
-    this.hemi.color.copy(hor).lerp(haut, 0.35); this.hemi.groundColor.copy(mix('#1d2230', '#8d7354', jour)); this.hemi.intensity = lerp(2.6, 1.95, jour) * (1 + couv * 0.35);
-    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie); this.scene.background = null; this.humide = m.humide; for (const x of this.mRoute) { x.color.setScalar(1 - 0.3 * m.humide); } this.mSol.color.setScalar(1.45 * (1 - 0.3 * m.humide)); this.mBas.color.copy(this.mSol.color); this.mLoin.color.setScalar(1 - 0.3 * m.humide);
+    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#7f9bd8', '#fff1dc', jour)).lerp(new T.Color('#ff9f58'), bas * jour * 0.65); this.soleil.intensity = lerp(1.15, 3.1, jour) * (1 - couv * 0.72) * (1 - 0.6 * Math.max(brume, sable));
+    this.hemi.color.copy(hor).lerp(haut, 0.35); this.hemi.groundColor.copy(mix('#1d2230', '#8d7354', jour)); this.hemi.intensity = lerp(2.6, 1.95, jour) * (1 + couv * 0.35) + this.eclair * 3;
+    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of this.mRoute) { x.color.setScalar(1 - 0.3 * m.humide); } this.mSol.color.setScalar(1.45 * (1 - 0.3 * m.humide)); this.mBas.color.copy(this.mSol.color); this.mLoin.color.setScalar(1 - 0.3 * m.humide);
     this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(new T.Color('#ffdf9e'), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
   }
 

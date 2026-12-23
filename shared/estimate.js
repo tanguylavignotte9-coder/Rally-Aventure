@@ -1,10 +1,10 @@
 // Simulateur de stratégie : parcourt toute la course en une fraction de seconde
 // avec les mêmes formules d'adhérence, d'usure et d'arrêt que la course réelle.
 import { STEP, racingLine } from './route.js';
-import { meteo, prevision } from './weather.js';
+import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
-import { INCIDENTS, TALUS, PRUDENCE } from './regles.js';
+import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE } from './regles.js';
 
 const G = M.G;
 /** Part des virages risqués où une erreur trop optimiste finit vraiment dehors (constatée en course). */
@@ -17,13 +17,20 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
   const e = etat ? structuredClone(etat) : M.etatInitial(f, setup);
   const { KL, RO, SF, GR, KV, N } = route, st = 2, ds = st * STEP;
   const secteurs = [], arrets = [], alertes = [];
-  let t = t0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
+  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
   const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), c = {}, now = maintenant ?? heureDepart;
+  // Comme en course : au seuil d'urgence, l'équipage répare au bord du chemin
+  const seuil = Math.min(0.985, Math.max(0.6, plan.regles.urgence / 100));
+  const secourir = (q) => {
+    const o = M.ORGANES.reduce((a, x) => (e.dmg[x.id] > e.dmg[a.id] ? x : a)); if (e.dmg[o.id] < seuil) return 0;
+    const d = M.dureeIncident('mecanique', f, { dmg: e.dmg }) + 25; for (const x of M.ORGANES) e.dmg[x.id] = Math.min(e.dmg[x.id], INCIDENTS.mecanique.cible);
+    pannes++; alertes.push({ type: 'casse', i: q.i, nom: o.nom }); return d;
+  };
   for (const q of route.secteurs) {
     if (q.s1 <= s0) continue;
     const b = route.bivouacs.find((x) => x.secteur === q.i);
     if (b && b.s > s0) {
-      const op = M.decisionBivouac(route, plan, f, e, b.i, c.hum ?? 0);
+      const op = M.decisionBivouac(route, plan, f, e, b.i, humiditePrevue(route, b, heureDepart + t / 3600, vraieMeteo ? (x, h) => meteo(route, x, h, _m).humide : (x, h) => prevision(route, x, h, now).humide));
       if (op) {
         const d = M.dureeArret(f, e, op), avant = resume(e);
         M.appliquerArret(f, e, op);
@@ -31,14 +38,15 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
         t += d.total + 25; v = 0; roues = 0;
       }
     }
-    const { al, pr } = plan.secteurs[q.i], A = M.ALLURES[al];
+    const { pr } = plan.secteurs[q.i]; let al = plan.secteurs[q.i].al, A;
     const a = Math.floor(Math.max(q.s0, s0) / ds), z = Math.min(Math.floor(q.s1 / ds), Math.floor((N - 1) / st)), n = z - a, tDeb = t, avant = resume(e);
-    let vmoy = 0, pc = 0, uMax = 0, ps = 0, risque = 0;
+    let vmoy = 0, pc = 0, uMax = 0, ps = 0, risque = 0, humide = 0, voile = 0;
     const blocs = 4; // la météo est actualisée quatre fois par secteur
     for (let bl = 0; bl < blocs; bl++) {
       const i0 = a + Math.floor((n * bl) / blocs), i1 = a + Math.floor((n * (bl + 1)) / blocs), h = heureDepart + t / 3600;
-      const m = vraieMeteo ? meteo(route.seed, i0 * ds, h) : prevision(route.seed, i0 * ds, h, now);
-      c.hum = vraieMeteo ? m.humide : m.risque; c.pluie = vraieMeteo ? m.pluie : m.risque; c.nuit = m.nuit; c.temp = m.temp;
+      const m = vraieMeteo ? meteo(route, i0 * ds, h, _m) : prevision(route, i0 * ds, h, now);
+      c.hum = m.humide; c.pluie = m.pluie; c.nuit = m.nuit; c.temp = m.temp; c.voile = m.voile; c.sable = m.sable; humide += c.hum / blocs; voile += c.voile / blocs;
+      al = M.allureTenue(plan, q.i, c); A = M.ALLURES[al]; doute += (vraieMeteo ? 0 : m.risque * (1 - m.risque)) / blocs / route.secteurs.length;
       for (let i = i0; i <= i1; i++) {
         const j = i * st, k = Math.max(Math.abs(KL[j]), Math.abs(KL[j + 1] || 0));
         VL[i - i0] = M.vLimite(f, e, al, pr, Math.max(RO[j], RO[j + 1] || 0), Math.min(KV[j], KV[j + 1] || 0), SF[j], k, c);
@@ -57,14 +65,14 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
         const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * f.masse * G)), 0, 1);
         M.user(f, e, al, pr, si, RO[j], c, vm, u, load, dt);
         pc += M.risqueCrevaison(e, al, pr, si, RO[j], vm) * ds;
-        if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ niveau: 3, s: j * STEP, txt: `Panne sèche vers le km ${Math.round((j * STEP) / 1000)} : ${INCIDENTS.panne.base / 60} min perdues. Prévois un plein plus tôt.` }); }
+        if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ type: 'seche', i: q.i }); }
         t += dt * CALAGE; v = vn; uMax = Math.max(uMax, u);
         // Un virage n'est risqué que si l'on y arrive assez vite pour en sortir
         elan = Math.max(vn, elan * 0.985); const V = route.virages; while (iv < V.length && V[iv].s < j * STEP) { const w = V[iv++], vl = Math.sqrt((A.grip * M.talent(f, e) * mu * G) / Math.max(1 / w.r, 1e-4)); if (w.s >= s0 && elan > vl * vs) ps += pv; }
       }
     }
     // Temps perdu en moyenne aux bifurcations mal lues
-    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += M.risqueErreur(f, e.fatigue, c.nuit, g.diff);
+    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += M.risqueErreur(e.fatigue, c, g.diff);
     erreurs += pn; t += pn * (M.dureeIncident('erreur', f) + 20);
     // Coût moyen des sorties de route : temps, dégâts, roues abîmées
     const choc = (ps * TALUS.degats * (TALUS.choc - 1) ** TALUS.exposant) / f.chocs; e.dmg.suspension = Math.min(1, e.dmg.suspension + choc); e.dmg.chassis = Math.min(1, e.dmg.chassis + choc); e.dmg.refroid = Math.min(1, e.dmg.refroid + 0.35 * choc);
@@ -72,27 +80,27 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
     // Plus de roue de secours : il faut réparer à la mèche, bien plus lentement
     let sans = 1, terme = Math.exp(-(roues + pc / 2)); for (let k = 0; k < f.secours; k++) { sans -= terme; terme *= (roues + pc / 2) / (k + 1); }
     t += pc * (M.dureeIncident('crevaison', f) + 40 + Math.max(0, sans) * (M.dureeIncident('meche', f) - M.dureeIncident('crevaison', f))); roues += pc; crevaisons += pc;
-    for (const o of M.ORGANES) if (e.dmg[o.id] >= 0.985) { e.dmg[o.id] = 0.6; t += INCIDENTS.panne.base / f.rep; pannes++; alertes.push({ niveau: 3, s: q.s1, txt: `${o.nom} hors service dans le secteur ${q.i + 1}. Répare plus tôt ou réduis l’allure.` }); }
+    t += secourir(q);
     vmoy = (q.s1 - Math.max(q.s0, s0)) / (t - tDeb);
-    if (e.usure > 0.88) alertes.push({ niveau: 2, s: q.s1, txt: `Pneus à bout (${Math.round(e.usure * 100)} %) en fin de secteur ${q.i + 1}.` });
-    if (e.fatigue > 0.85) alertes.push({ niveau: 2, s: q.s1, txt: `Pilote épuisé en fin de secteur ${q.i + 1} : fautes probables.` });
-    if (e.fuel < f.res * 0.07) alertes.push({ niveau: 2, s: q.s1, txt: `Réservoir presque vide en fin de secteur ${q.i + 1}.` });
-    secteurs.push({ i: q.i, tDeb, tFin: t, heure: (heureDepart + tDeb / 3600) % 24, vmoy, crev: pc, sorties: ps, risque: M.niveauRisque(risque), avant, apres: resume(e), nuit: c.nuit, pluie: c.pluie, temp: c.temp });
+    secteurs.push({ i: q.i, tDeb, tFin: t, heure: (heureDepart + tDeb / 3600) % 24, vmoy, crev: pc, sorties: ps, risque: M.niveauRisque(risque), avant, apres: resume(e), nuit: c.nuit, al, humide, voile, temp: c.temp });
   }
-  return { total: t, secteurs, arrets, crevaisons, sorties, erreurs, pannes, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
+  // Dispersion : chaque incident est rare et indépendant, leurs variances s'ajoutent ; s'y ajoutent la météo mal connue et la part de chance
+  const F = FOURCHETTE, ecart = Math.sqrt(sorties * F.sortie ** 2 + crevaisons * F.crevaison ** 2 + erreurs * F.erreur ** 2 + ((t - t0) * (F.chance + F.meteo * doute)) ** 2);
+  return { total: t, min: t - F.bas * ecart, max: t + F.haut * ecart, secteurs, arrets, crevaisons, sorties, erreurs, pannes, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
 }
 
+const _m = {};
 const resume = (e) => ({ fuel: e.fuel, usure: e.usure, pneu: e.pneu, fatigue: e.fatigue, dmg: { ...e.dmg }, max: Math.max(...Object.values(e.dmg)) });
 
 /** Propose un plan complet pour un style donné : 'prudent' | 'equilibre' | 'attaque'. */
 export function planConseille(route, f, setup, style, opts = {}) {
   const base = { prudent: 1, equilibre: 2, attaque: 3 }[style] ?? 2, plan = M.planDefaut(route, base);
   route.secteurs.forEach((q, i) => { plan.secteurs[i].pr = q.surf[0] > 0.45 ? 0 : q.surf[2] > 0.45 || q.surf[5] > 0.6 ? 2 : 1; });
-  Object.assign(plan.regles, style === 'attaque' ? { pneus: 70, reparer: 50, repos: 60 } : style === 'prudent' ? { pneus: 55, reparer: 35, repos: 50 } : {});
+  Object.assign(plan.regles, style === 'attaque' ? { pneus: 75, pari: 'sec' } : style === 'prudent' ? { pneus: 50, reparer: 30, repos: 45, meteo: 1 } : {});
   // Premier passage à allure constante, pour savoir dans quel état et par quel temps on abordera chaque secteur
   const [bas, haut] = PRUDENCE[style] ?? PRUDENCE.equilibre, n = route.secteurs.length;
   for (const q of estimer(route, f, setup, plan, opts).secteurs) {
-    const s = route.secteurs[q.i], doute = (M.incertitude(f, q.avant, { hum: q.pluie, nuit: q.nuit }) + M.incertitude(f, q.apres, { hum: q.pluie, nuit: q.nuit })) / 2;
+    const s = route.secteurs[q.i], doute = (M.incertitude(f, q.avant, { ...q, hum: q.humide }) + M.incertitude(f, q.apres, { ...q, hum: q.humide })) / 2;
     let al = base + (doute < bas ? 1 : doute > haut ? -1 : 0);
     if (s.rough > 0.47 && al > 2) al--; // on ménage la voiture là où ça casse
     if (style !== 'prudent' && q.i === n - 1) al++; // tout donner à la fin

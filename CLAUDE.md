@@ -8,6 +8,8 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - Le joueur est stratège (matériel, plan, consignes) ; un pilote IA conduit.
 - Raid continu A → B d'environ 24 h, avec bivouacs. Départs rapprochés, classement au temps.
 - V1 : une voiture par joueur + 10 bots.
+- Pilotes et copilotes tous identiques : ni choix, ni archétype. Seuls la voiture, le plan et les décisions départagent.
+- Affichage : des mots et des échelles relatives (jauges à crans, fourchettes) plutôt que des chiffres bruts, pour ne pas donner l'impression d'une course jouée d'avance. Les valeurs exactes vont dans le wiki.
 - Courses indépendantes, même budget pour tous. Nouveau tracé à chaque course.
 - Quelques visites par course suffisent : consignes automatiques. Accessible aux débutants, avec des outils pour comprendre et planifier.
 - Conduite réaliste et émergente : aucun dépassement scripté. Une voiture double si elle a la puissance, la place et la trajectoire.
@@ -20,7 +22,7 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - `server/` : HTTP + WebSocket, déroulé de la course. Le serveur fait autorité.
 - `client/` : Three.js sans étape de build.
 - `client/scene/` : `formes.js` (géométrie, végétation), `ouvrages.js` (bâtiments, animaux, lieux de vie par biome), `monde.js` (terrain, route, pose du décor), `voitures.js`, `tele.js` (caméras). Le décor reste toujours hors de la chaussée (`Monde.libre`) et n'influe pas sur la physique.
-- Règles chiffrées : une seule fois, dans `shared/regles.js` (temps, bornes, prix annexes), `shared/catalog.js` (matériel, équipages), `shared/model.js` (formules) et `shared/route.js` (sols, régions, dangers). L'interface les lit, elle ne recopie jamais un nombre. Les descriptions du catalogue n'en contiennent pas : `effets` les écrit.
+- Règles chiffrées : une seule fois, dans `shared/regles.js` (temps, bornes, prix annexes), `shared/catalog.js` (matériel), `shared/model.js` (formules) et `shared/route.js` (sols, régions, dangers). L'interface les lit, elle ne recopie jamais un nombre. Les descriptions du catalogue n'en contiennent pas : `effets` les écrit.
 - Wiki (`shared/wiki.js`, affiché par `client/ui/wiki.js`) : la référence pour les joueurs, toujours à jour. Aucun chiffre dans les textes, tout est calculé avec les fonctions du moteur ; les tests le vérifient, et exigent que tout élément du jeu y figure. **Quand un comportement change (pas seulement un nombre), relire et corriger les phrases du wiki dans le même commit** : aucun test ne peut le faire.
 - Même route partout : le serveur et chaque navigateur recalculent le tracé depuis la graine. `shared/route.js` et `shared/rng.js` n'utilisent donc que `shared/exact.js` pour sin, cos, exp, log et puissances (jamais `Math.sin`, `**`, ni de tri au hasard) : le moindre écart d'arrondi change tout le parcours. `empreinte` le vérifie au chargement.
 - Trajectoire idéale (`racingLine`, `shared/route.js`) : courbure minimale sous contrainte de largeur (ADMM), donc extérieur, corde, extérieur. Elle contourne les dangers qui ont un passage (`libre`).
@@ -34,6 +36,9 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - Mesurer avec `tools/telemetrie.js` avant et après toute modification de conduite, et toujours vérifier aussi en peloton (`npm run sim`) : les pertes de contrôle y apparaissent, pas en solo.
 - Le compte est obligatoire avant tout écran (`portail` dans `client/main.js`). L'onglet Parcours est le premier : c'est la page de détail (carte, roadbook).
 - Préparer (avant) / Stratégie (pendant) = `client/ui/preparer.js` : parcours et plan lus ensemble. `frise.js` aligne terrain, météo, allure, risque et état prévu sur les mêmes kilomètres ; dessous, une étape à la fois avec ses réglages. `secteur.js` contient ce qui est partagé avec Parcours et le GPS (`gps.js`) : mêmes heures (`app.passage`), même météo, mêmes conseils partout.
+- Météo (`shared/weather.js`) : `meteo(route, s, heure)` donne le vrai temps, calculé depuis la graine (fronts de pluie mobiles, brouillard, vent de sable, séchage) ; `prevision` montre au joueur une version floue à longue échéance. L'interface et le conseiller n'utilisent que `prevision`, jamais le vrai temps futur. `bulletin` regroupe les passages difficiles, `TEMPS` nomme chaque temps. `mauvaisTemps` et `allureTenue` (`model.js`) appliquent la consigne météo, pareil en course et dans l'estimation.
+- Mots affichés : seuils et vocabulaire une seule fois, dans `shared/echelles.js` ; dessin des jauges dans `client/ui/jauges.js`.
+- Conseiller (`shared/conseils.js`) : `diagnostic` repère les points faibles et propose une correction, `estimer` la chiffre, `juger` dit gaffe, mieux ou choix à peser. Une correction qui n'apporte rien n'est jamais affichée. `pistes` + `trier` donnent les alternatives par famille.
 - Noms de lieux (`shared/lieux.js`) : du monde entier, jamais typés d'une seule région, tirés avec un hasard à part pour ne pas changer le tracé.
 - Classement : `classement()` au temps de course (départs compensés), `piste()` écart réel avec la voiture de devant.
 - `config.json` ne contient aucune règle du jeu : il est écrit au premier lancement et figerait l'ancienne valeur.

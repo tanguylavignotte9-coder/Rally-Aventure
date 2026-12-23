@@ -1,11 +1,11 @@
 // Point d'entrée : connexion, état partagé, onglets.
+import { COURSE } from '/shared/regles.js';
 import { buildRoute, racingLine, empreinte } from '/shared/route.js';
 import { h, toast, duree, heure } from '/util.js';
 import { vueParcours } from '/ui/parcours.js';
 import { vuePreparer } from '/ui/preparer.js';
 import { vueDirect } from '/ui/direct.js';
 import { vueWiki } from '/ui/wiki.js';
-import { COURSE } from '/shared/regles.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
 globalThis.app = app;

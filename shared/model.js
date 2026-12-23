@@ -3,7 +3,7 @@
 import { SURFACES } from './route.js';
 import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
-import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES } from './regles.js';
+import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES, METEO, PARIS } from './regles.js';
 
 export const G = 9.81;
 
@@ -66,12 +66,12 @@ export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.55 * e.dmg.moteur
 export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.5 * e.dmg.suspension ** 1.5)) / (0.55 + 3.1 * ro);
 
 /** Niveau de pilotage effectif, réduit par la fatigue. */
-export const talent = (f, e) => f.vit * (1 - 0.08 * e.fatigue * e.fatigue);
+export const talent = (f, e) => 0.985 * (1 - 0.08 * e.fatigue * e.fatigue);
 
 /** Part de chaque condition dans l'incertitude du pilote, de 0 à 1. */
-export const conditions = (f, e, c, dens = 0) => ({ base: 1, fatigue: e.fatigue ** 2, nuit: c.nuit * (27 / f.nuit) ** 1.5, pluie: c.hum, poussiere: Math.min(1, dens), pneus: e.usure ** 3, degats: 0.6 * e.dmg.chassis + 0.4 * e.dmg.suspension });
-/** Incertitude du pilote sur l'adhérence et les dangers. Tout s'additionne ; le sang-froid divise. */
-export function incertitude(f, e, c, dens = 0) { const q = conditions(f, e, c, dens); let s = 0; for (const k in q) s += q[k] * ERREURS.parts[k].v; return s / f.froid; }
+export const conditions = (f, e, c, dens = 0) => ({ base: 1, fatigue: e.fatigue ** 2, nuit: c.nuit * (27 / f.nuit) ** 1.5, pluie: c.hum, voile: c.voile || 0, poussiere: Math.min(1, dens), pneus: e.usure ** 3, degats: 0.6 * e.dmg.chassis + 0.4 * e.dmg.suspension });
+/** Incertitude du pilote sur l'adhérence et les dangers. Tout s'additionne. */
+export function incertitude(f, e, c, dens = 0) { const q = conditions(f, e, c, dens); let s = 0; for (const k in q) s += q[k] * ERREURS.parts[k].v; return s; }
 /** Erreur d'une lecture, en nombre d'incertitudes : presque toujours petite, rarement grosse (loi de Student à trois degrés). */
 export function ecartHumain(rand) {
   const g = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand()), q = (g() ** 2 + g() ** 2 + g() ** 2) / 3;
@@ -89,7 +89,7 @@ export const niveauRisque = (p) => RISQUES.findIndex((r) => p <= r.max);
 /** Conditions qui pèsent le plus sur les fautes, de la plus forte à la plus faible. */
 export const causesRisque = (f, e, c, dens = 0) => Object.entries(conditions(f, e, c, dens)).map(([k, q]) => [k, q * ERREURS.parts[k].v]).filter(([k, v]) => k !== 'base' && v > 0.005).sort((a, b) => b[1] - a[1]).map(([k]) => ERREURS.parts[k].court);
 
-/** Vitesse visée en un point : virage, chemin cassant, crête, visibilité. c = {hum, nuit, vis} */
+/** Vitesse visée en un point : virage, chemin cassant, crête, visibilité. c = {hum, pluie, nuit, voile, vis} */
 export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
   const A = ALLURES[al], t = talent(f, e);
   const mu = adherence(f, e, si, pr, c.hum);
@@ -101,6 +101,7 @@ export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
   else if (kv > 0.002) v = Math.min(v, Math.sqrt((11 * A.crete * f.travel) / kv));
   if (c.nuit > 0) v = Math.min(v, f.vmax + (f.nuit * (0.88 + 0.06 * al) - f.vmax) * c.nuit);
   if (c.pluie > 0) v = Math.min(v, f.vmax * (1 - 0.18 * c.pluie));
+  if (c.voile > 0) v = Math.min(v, f.vmax * (1 - METEO.voile * c.voile));
   if (c.vis) v = Math.min(v, c.vis);
   if (e.creve) v = Math.min(v, 9);
   return Math.max(v, 3);
@@ -108,18 +109,18 @@ export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
 
 /** Usure pendant dt. u : part d'adhérence utilisée (0..1), load : charge moteur (0..1). */
 export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
-  const D = e.dmg, S = SURFACES[si], P = PNEUS[e.pneu], ds = v * dt, soin = 1 / f.soin;
+  const D = e.dmg, S = SURFACES[si], P = PNEUS[e.pneu], ds = v * dt;
   const watts = load * f.kw * 1000 * 0.95;
   e.fuel = Math.max(0, e.fuel - (watts * dt * f.conso) / (0.3 * 34.2e6) - 0.0011 * dt);
   e.usure = Math.min(1, e.usure + (ds / 430e3) * S.wear * (1 - 0.35 * c.hum) * P.use[si] * PRESSIONS[pr].usure * (0.45 + 1.9 * u * u) * (f.masse / 1950) * (1 + Math.max(0, c.temp - 25) * 0.012));
   const q = v / vConfort(f, e, ro), q3 = q * q * q;
-  D.suspension = Math.min(1, D.suspension + 2.7e-5 * q3 * dt * soin / f.robust);
-  D.chassis = Math.min(1, D.chassis + 1.7e-5 * q3 * q * dt * soin / f.chocs);
+  D.suspension = Math.min(1, D.suspension + 2.08e-5 * q3 * dt / f.robust);
+  D.chassis = Math.min(1, D.chassis + 1.31e-5 * q3 * q * dt / f.chocs);
   const chaud = 1 + Math.max(0, c.temp - 24) * 0.02;
-  D.moteur = Math.min(1, D.moteur + 0.95e-5 * (0.25 + 1.7 * load * load) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt * soin / f.robust);
-  D.transmission = Math.min(1, D.transmission + 0.85e-5 * (0.25 + load * (1.1 + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt * soin / f.robust);
-  D.refroid = Math.min(1, D.refroid + 0.7e-5 * (0.3 + load * 1.4) * chaud * dt / f.robust);
-  e.fatigue = Math.min(1, e.fatigue + (dt / 36000) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015) / f.endu);
+  D.moteur = Math.min(1, D.moteur + 0.73e-5 * (0.25 + 1.7 * load * load) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt / f.robust);
+  D.transmission = Math.min(1, D.transmission + 0.655e-5 * (0.25 + load * (1.1 + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt / f.robust);
+  D.refroid = Math.min(1, D.refroid + 0.7e-5 * (0.3 + load * 1.4) * chaud * (1 + METEO.encrasse * (c.sable || 0)) * dt / f.robust);
+  e.fatigue = Math.min(1, e.fatigue + (dt / 37800) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015));
 }
 
 /** Crevaisons attendues par mètre. */
@@ -134,7 +135,7 @@ export function dureeArret(f, e, op) {
   const pneus = op.pneu >= 0 ? SERVICE.pneus : 0;
   let rep = 0;
   for (const o of ORGANES) rep += Math.max(0, e.dmg[o.id] - (op.cible?.[o.id] ?? 1));
-  const reparation = (rep * SERVICE.parDegat) / (0.45 + 0.55 * f.meca);
+  const reparation = rep * SERVICE.parDegat;
   const repos = (op.repos || 0) * 60;
   return { essence, pneus, reparation, repos, total: SERVICE.base + essence + Math.max(pneus + reparation, repos) };
 }
@@ -150,18 +151,18 @@ export function appliquerArret(f, e, op) {
 }
 /** Durée d'un arrêt au bord du chemin. `hasard` rend un nombre de 0 à 1 ; par défaut, durée moyenne. */
 export function dureeIncident(genre, f, { dmg = {}, hasard = () => 0.5 } = {}) {
-  const I = INCIDENTS[genre], al = VARIATION.min + VARIATION.alea * hasard(), aide = 0.5 + 0.5 * f.meca;
+  const I = INCIDENTS[genre], al = VARIATION.min + VARIATION.alea * hasard();
   switch (genre) {
-    case 'crevaison': return (I.base * al) / aide / Math.sqrt(f.rep);
+    case 'crevaison': return (I.base * al) / Math.sqrt(f.rep);
     case 'meche': return (I.base * al) / f.rep;
-    case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep / f.meca) * al; }
+    case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep) * al; }
     case 'erreur': return I.base + I.alea * hasard();
-    case 'enlise': return (I.base + I.alea * hasard()) / aide / Math.sqrt(f.rep);
+    case 'enlise': return (I.base + I.alea * hasard()) / Math.sqrt(f.rep);
     default: return I.base;
   }
 }
 /** Probabilité de rater une bifurcation de difficulté `diff` (0 à 1). */
-export const risqueErreur = (f, fatigue, nuit, diff) => (0.13 * diff * (1 + 1.3 * fatigue ** 2 + 0.4 * nuit)) / f.nav ** 1.8;
+export const risqueErreur = (fatigue, c, diff) => 0.076 * diff * (1 + 1.3 * fatigue ** 2 + 0.4 * c.nuit + 0.8 * (c.voile || 0));
 
 // ---- Plan de course ----
 export { REGLES_DEFAUT };
@@ -188,9 +189,14 @@ export function nettoyerPlan(route, p) {
     };
   });
   const r = p?.regles ?? {};
-  d.regles = { duel: un(r.duel, Object.keys(CEDER), REGLES_DEFAUT.duel) }; for (const k in BORNES) d.regles[k] = n(r[k], ...BORNES[k], REGLES_DEFAUT[k]);
+  d.regles = { duel: un(r.duel, Object.keys(CEDER), REGLES_DEFAUT.duel), meteo: n(r.meteo, 0, 2, REGLES_DEFAUT.meteo), pari: un(r.pari, Object.keys(PARIS), REGLES_DEFAUT.pari) }; for (const k in BORNES) d.regles[k] = n(r[k], ...BORNES[k], REGLES_DEFAUT[k]);
   return d;
 }
+
+/** Mauvais temps : sol détrempé ou visibilité bouchée. C'est ce qui déclenche la consigne « meteo ». */
+export const mauvaisTemps = (c) => Math.max(c.hum, c.voile || 0) >= METEO.mauvais;
+/** Allure réellement tenue dans un secteur, consigne météo comprise. */
+export const allureTenue = (plan, k, c) => Math.max(0, plan.secteurs[k].al - (mauvaisTemps(c) ? plan.regles.meteo : 0));
 
 /** Litres nécessaires pour une distance, avec marge de sécurité. */
 export function besoinEssence(route, plan, f, s0, s1) {
@@ -213,24 +219,28 @@ export function usurePrevue(route, plan, e, s0, s1) {
   return u;
 }
 
-/** Meilleur pneu disponible pour la suite du parcours. */
-export function meilleurPneu(route, e, s0, s1, hum = 0) {
+/** Note de chaque pneu entre deux points : adhérence d'abord, puis usure, résistance et crevaisons. */
+export function notesPneus(route, s0, s1, hum = 0) {
   const surf = SURFACES.map(() => 0);
   for (const q of route.secteurs) { const d = Math.min(s1, q.s1) - Math.max(s0, q.s0); if (d > 0) q.surf.forEach((v, i) => (surf[i] += (v * d) / (s1 - s0))); }
-  let best = 1, bs = -1;
-  PNEUS.forEach((P, k) => {
-    if (!e.stock[k]) return;
+  return PNEUS.map((P) => {
     let sc = 0;
     surf.forEach((p, i) => { sc += p * (P.mu[i] * (1 + (SURFACES[i].wet.mu < 0.7 ? (P.boue - 1) * hum : 0)) - 0.06 * (P.use[i] - 1) - 0.35 * SURFACES[i].crr * (P.crr[i] - 1) * 10 - 0.05 * SURFACES[i].punct * P.punct); });
-    if (sc > bs) { bs = sc; best = k; }
+    return sc;
   });
-  return best;
 }
+/** Meilleur pneu en stock pour la suite du parcours. */
+export function meilleurPneu(route, e, s0, s1, hum = 0) {
+  let best = 1, bs = -1; notesPneus(route, s0, s1, hum).forEach((n, k) => { if (e.stock[k] && n > bs) { bs = n; best = k; } }); return best;
+}
+/** Écart de note entre deux pneus qui justifie de changer, si l'équipage est déjà arrêté. */
+export const ECART_PNEU = 0.07;
 
-/** Décide de l'arrêt au bivouac b, selon le plan et les consignes automatiques. null = on passe. */
+/** Décide de l'arrêt au bivouac b, selon le plan et les consignes automatiques. null = on passe. hum : humidité prévue jusqu'aux bivouacs suivants. */
 export function decisionBivouac(route, plan, f, e, b, hum = 0) {
   const p = plan.bivouacs[b], r = plan.regles, s = route.bivouacs[b].s;
   if (p.arret === 'non') return null;
+  if (r.pari === 'sec') hum = 0; else if (r.pari === 'pluie') hum = Math.max(hum, 0.7);
   const nb = route.bivouacs.length, suivant = b + 1 < nb ? route.bivouacs[b + 1].s : route.total;
   const suivant2 = b + 2 < nb ? route.bivouacs[b + 2].s : route.total;
   const max = Math.max(...Object.values(e.dmg));
@@ -242,7 +252,10 @@ export function decisionBivouac(route, plan, f, e, b, hum = 0) {
   // Essence : de quoi atteindre le bivouac suivant celui d'après si le réservoir le permet
   if (p.plein === 'auto') { const b2 = besoinEssence(route, plan, f, s, suivant2) * 1.15 + 8; op.litres = Math.max(0, Math.min(f.res, b2 <= f.res ? b2 : besoin) - e.fuel); }
   else op.litres = Math.max(0, (f.res * p.plein) / 100 - e.fuel);
-  if (p.pneu === 'auto') { if (doitPneu || e.usure > 0.45 && doitRep) op.pneu = meilleurPneu(route, e, s, suivant2, hum); }
+  if (p.pneu === 'auto') {
+    const k = meilleurPneu(route, e, s, suivant2, hum), n = notesPneus(route, s, suivant, hum);
+    if (doitPneu || (e.usure > 0.45 && doitRep) || (e.stock[k] && n[k] - n[e.pneu] > ECART_PNEU)) op.pneu = k;
+  }
   else if (p.pneu !== 'garder') op.pneu = iPneu(p.pneu);
   const cible = (seuil, fin) => Object.fromEntries(ORGANES.map((o) => [o.id, e.dmg[o.id] > seuil ? Math.min(e.dmg[o.id], fin) : 1]));
   if (p.reparer === 'complet') op.cible = cible(0.04, 0.03);

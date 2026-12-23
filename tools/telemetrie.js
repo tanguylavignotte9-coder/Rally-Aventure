@@ -1,6 +1,6 @@
 // Qualité de conduite : une voiture seule sur piste, comparée à ce que l'adhérence permet.
 // node tools/telemetrie.js [graine] [km] [départ km] ; TRACE=1 affiche les pires virages.
-import { buildRoute, racingLine, STEP, SURFACES } from '../shared/route.js';
+import { buildRoute, racingLine, SURFACES } from '../shared/route.js';
 import { rng } from '../shared/rng.js';
 import { Car, DT } from '../shared/car.js';
 import { equipeBot } from '../shared/bots.js';

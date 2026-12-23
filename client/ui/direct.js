@@ -1,9 +1,14 @@
 // Vue en direct : habillage télévisé, classement, stand de l'équipe.
-import { h, ecart, duree, minutes, pc, heure } from '/util.js';
+import { h, ecart, duree, minutes, heure, vers } from '/util.js';
 import { SURFACES, dangerEn } from '/shared/route.js';
-import { PNEUS, fiche, CLES_OPTIONS } from '/shared/catalog.js';
+import { PNEUS, fiche } from '/shared/catalog.js';
 import * as M from '/shared/model.js';
 import { INCIDENTS, CAUSES, RISQUES } from '/shared/regles.js';
+import { meteo, temps, bulletin } from '/shared/weather.js';
+import { mot } from '/shared/echelles.js';
+import { echelle } from './jauges.js';
+import { iconeMeteo, nomTemps, bandeMeteo, phrase } from './meteo.js';
+import { previsions } from './secteur.js';
 import { boutonsAllure } from './graphes.js';
 import { creerGps } from './gps.js';
 
@@ -34,11 +39,12 @@ export function vueDirect(el, app) {
     for (const b of modes) b.setAttribute('aria-pressed', b.dataset.k === mode);
     (mode === 'piste' ? [...L.cl].sort((a, b) => a.pr - b.pr) : L.cl).forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.b.className = r.id === app.meta.monId ? 'moi' : ''; l.b.setAttribute('aria-pressed', suivi === r.id); l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.textContent = c.nom; l.ec.textContent = mode === 'piste' ? (r.et === 2 ? OPS[r.op] : delta(r)) : r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e); });
   }
-  let ped = null, vit = null, pq = null, tPq = 0, info = null, dernier = null;
+  let ped = null, vit = null, ciel = null, vuCiel = '', pq = null, tPq = 0, info = null, dernier = null;
   function dessinerSynthe() {
     const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; gps.cacher(); el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
     const c = v(id), rg = L.cl.findIndex((r) => r.id === id), r = L.cl[rg], q = app.route.secteurs[Math.min(app.route.secteurs.length - 1, Math.floor(r.s / app.route.secteurs[0].s1))];
-    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), h('span', {}, `${c.pilote} / ${c.copilote}`), h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
+    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); ciel = h('span.ciel'); vuCiel = ''; pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), ciel, h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
+    const T = temps(meteo(app.route, r.s, app.meta.heureDepart + L.T / 3600, mT)), nuit = mT.nuit > 0.5, cle = `${T.id}${nuit}`; if (cle !== vuCiel) { vuCiel = cle; ciel.replaceChildren(iconeMeteo(T, nuit, 17), ` ${nomTemps(T, nuit)} · ${c.modele}`); }
     info.textContent = `P${rg + 1} · km ${Math.round(r.s / 1000)} · ${r.et === 2 ? `${OPS[r.op]}, encore ${minutes(r.reste)}` : r.et === 3 ? 'Arrivé' : r.et === 0 ? `Départ dans ${minutes(c.tDepart - L.T)}` : `${SURFACES[app.route.SF[Math.min(app.route.N - 1, Math.round(r.s / 5))]].nom} · secteur ${q.i + 1}`}${r.cr ? ' · CREVAISON' : ''}`;
     const autre = L.cl.map((o) => ({ o, d: Math.abs(o.s - r.s) })).filter((o) => o.o.id !== id && o.o.et === 1 && r.et === 1 && o.d < 120).sort((a, b) => a.d - b.d)[0];
     duel.hidden = !autre; if (autre) { const [a, b] = autre.o.s > r.s ? [autre.o, r] : [r, autre.o]; duel.replaceChildren(`Duel : ${v(a.id).nom} – ${v(b.id).nom} · `, h('b', {}, `${Math.round(autre.d)} m`)); }
@@ -61,7 +67,15 @@ export function vueDirect(el, app) {
   // ---- Stand ----
   let fEquipe = null, chat = null, cleCmd = ''; const J = {}, zInfos = h('div'), zCmd = h('div'), zJournal = h('div');
   stand.append(zInfos, zCmd, zJournal);
-  const jauge = (nom, val, txt, danger, aide) => h('div.jauge', { bulle: aide }, h('span', {}, nom), h('div.barre', {}, h('i', { style: `width:${Math.round(Math.min(1, val) * 100)}%;--c:${danger > 0.75 ? 'var(--grave)' : danger > 0.5 ? 'var(--alerte)' : '#7fb2d9'}` })), h('span', {}, txt));
+  const mT = {};
+  /** Le réservoir suffit-il jusqu'au prochain bivouac (ou l'arrivée) ? */
+  function autonomie(m, f, b) { const plan = app.meta.plan ?? app.meta.inscription?.plan, l = plan ? M.besoinEssence(app.route, plan, f, m.s, b?.s ?? app.route.total) : 0; return l ? echelle('autonomie', m.e.fuel / Math.max(1, l), { nom: 'Carburant', aide: `${Math.round(m.e.fuel)} L restants. Comparé au besoin jusqu’${b ? 'au prochain bivouac' : 'à l’arrivée'}.` }) : echelle('carburant', m.e.fuel / f.res); }
+  /** Temps qu'il fait, puis ce que le ciel réserve aux prochains secteurs. */
+  function devant(m, k) {
+    const S = app.route.secteurs, ici = temps(meteo(app.route, m.s, app.heureCourse(), mT)), nuit = mT.nuit > 0.5, L = S.slice(k + 1, k + 5).map((q) => ({ q, p: previsions(app, q) })), b = bulletin(app.route, (i) => previsions(app, S[i]), app.heureCourse(), k + 1)[0];
+    return [h('h3', {}, 'Météo'), h('p.rang.meteo-ici', {}, iconeMeteo(ici, nuit), `${nomTemps(ici, nuit)}, ${mot('temperature', mT.temp)}${mT.humide > 0.35 && ici.id !== 'mouille' ? ', sol mouillé' : ''}`), L.length > 0 && bandeMeteo(L.map(({ q, p }) => ({ titre: vers(p.hp), T: p.T, nuit: p.nuit, texte: p.T.gene ? p.T.nom : mot('temperature', p.temp), aide: `Secteur ${q.i + 1}, ${q.nom}\n${phrase(p)}\nPrévision ${mot('confiance', p.confiance)}` }))),
+      h('p.petit.muet', {}, b ? `Prochain mauvais temps : ${b.T.nom.toLowerCase()} ${mot('pluie', b.risque)} vers ${vers(b.hp)}, secteur ${b.i0 + 1}.` : 'Aucun mauvais temps annoncé d’ici l’arrivée.')].filter(Boolean);
+  }
   /** Risque de faute du moment, avec ce qui l'augmente. */
   function risque(f, m) {
     const n = M.niveauRisque(M.risqueSortie(f, m.e, m.al, m.c, m.dens)), l = M.causesRisque(f, m.e, m.c, m.dens);
@@ -75,14 +89,14 @@ export function vueDirect(el, app) {
     J.el = h('div.journal', {}, [...m.journal].reverse().map((j) => h('div', {}, h('span.muet', {}, `${heure(app.meta.heureDepart + j.t / 3600)} km ${Math.round(j.s / 1000)} `), j.txt)));
     chat ??= h('input', { placeholder: 'Message à tous', 'aria-label': 'Message à tous', maxlength: '200', style: 'width:100%', onkeydown: (ev) => { if (ev.key === 'Enter' && chat.value.trim()) { app.envoyer({ t: 'chat', txt: chat.value }); chat.value = ''; chat.blur(); } } });
     zInfos.replaceChildren(h('div.rang', {}, h('h3', {}, 'Mon équipe'), h('button.discret.bascule.pousse', { onpointerdown: () => { ouvert = false; stand.classList.remove('ouvert'); } }, 'Fermer')), h('p', {}, h('b', {}, etat)),
-      h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} ${m.c.temp} °C${m.c.hum > 0.35 ? ', piste humide' : ''}${m.c.nuit > 0.5 ? ', nuit' : ''}.`),
-      jauge('Carburant', e.fuel / f.res, `${Math.round(e.fuel)} L`, 1 - e.fuel / f.res - 0.1, 'Litres restants dans le réservoir.'), jauge(`Pneus ${PNEUS[e.pneu].nom}`, e.usure, pc(e.usure), e.usure, 'Usure. Au-delà de 70 %, ils glissent et crèvent plus.'), jauge('Fatigue', e.fatigue, pc(e.fatigue), e.fatigue, 'Un pilote fatigué est plus lent et fait des fautes.'), risque(f, m),
-      ...M.ORGANES.map((o) => jauge(o.nom.split(' ')[0], e.dmg[o.id], pc(e.dmg[o.id]), e.dmg[o.id] + 0.1, `${o.nom} : dégâts. Effet : ${o.effet}.`)), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
+      h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} `), ...devant(m, k),
+      autonomie(m, f, prochain), echelle('usure', e.usure, { nom: `Pneus ${PNEUS[e.pneu].nom}`, aide: 'Usés, ils glissent et crèvent davantage.' }), echelle('fatigue', e.fatigue, { nom: 'Pilote', aide: 'Un pilote fatigué est plus lent et fait des fautes.' }), risque(f, m),
+      ...M.ORGANES.map((o) => echelle('degats', e.dmg[o.id], { nom: o.nom.split(' ')[0], aide: `${o.nom}. Effet des dégâts : ${o.effet}.` })), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
     zJournal.replaceChildren(h('h3', {}, 'Journal de bord'), J.el); if (!chat.isConnected) stand.append(h('div', { style: 'margin-top:12px' }, chat)); J.el.scrollTop = jy;
     const cle = JSON.stringify([m.al, m.ordre, arretOk, m.demande, duree_, m.etat === 'fini']); if (cle === cleCmd) return; cleCmd = cle;
     zCmd.replaceChildren(h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')),
       h('div.segment', { style: 'margin-top:8px' }, [['secteur', 'Ce secteur'], ['course', 'Jusqu’à l’arrivée']].map(([a, n]) => h('button', { 'aria-pressed': duree_ === a, onclick: () => { duree_ = a; dessinerStand(); } }, n))),
-      h('h3', {}, 'S’arrêter maintenant'), h('div.rang', {}, h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'mecanique' }), bulle: `Ramène les organes très abîmés à ${pc(INCIDENTS.mecanique.cible)}. Bien plus lent qu’au bivouac.` }, 'Réparer'), h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'repos' }), bulle: 'L’équipage se repose au bord du chemin.' }, `Pause ${INCIDENTS.repos.base / 60} min`), m.demande && h('button.discret', { onclick: () => ordre({ type: 'annuler' }) }, 'Annuler')),
+      h('h3', {}, 'S’arrêter maintenant'), h('div.rang', {}, h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'mecanique' }), bulle: 'Remet les organes très abîmés en état de rouler. Bien plus lent qu’au bivouac.' }, 'Réparer'), h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'repos' }), bulle: 'L’équipage se repose au bord du chemin.' }, `Pause ${INCIDENTS.repos.base / 60} min`), m.demande && h('button.discret', { onclick: () => ordre({ type: 'annuler' }) }, 'Annuler')),
       h('p', {}, h('button', { style: 'width:100%', onclick: () => app.aller('preparer') }, 'Revoir la stratégie')));
   }
 

@@ -2,7 +2,7 @@
 // Rien n'est scripté : le pilote ne connaît que volant, gaz et frein, et les pneus décident du reste.
 import { STEP, rugosite, dangerEn, reliefDanger } from './route.js';
 import { clamp, noise1 } from './rng.js';
-import { meteo } from './weather.js';
+import { meteo, temps, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS } from './regles.js';
 
@@ -20,7 +20,7 @@ export class Car {
     this.y = 0; this.vyh = 0; this.hg = null; this.comp = 0.1; this.air = 0;
     this.gaz = 0; this.frein = 0; this.u = 0; this.glisse = 0;
     this.pD = new Float32Array(NP); this.pK = new Float32Array(NP); this.cause = 0; this.prise = 5; this.tVoie = 0; this.aVoulu = 0; this.dvol = 0; this.Ya = 0; this.Yr = 0; this.appG = 0; this.qr = 0; this.qf = 0; this.pV = new Float32Array(NP); this.pI = 0; this.pH = 0; this.tr = null; this.voie = 0;
-    this.c = { hum: 0, pluie: 0, nuit: 0, temp: 25, vis: 0, vent: 0 }; this.poussiere = 0;
+    this.c = { hum: 0, pluie: 0, nuit: 0, temp: 25, vis: 0, vent: 0, voile: 0, sable: 0 }; this.poussiere = 0;
     this.tPlan = 0; this.tCond = 0; this.bloque = null; this.tSuivi = 0; this.cede = 0;
     this.stop = null; this.op = null; this.finOp = 0; this.ordre = null; this.bivVu = -1;
     this.doute = 0; this.errD = 0; this.lu = new Map(); this.virI = 0; this.dangI = 0; this.navI = 0; this.man = null; this.sauve = 0;
@@ -60,8 +60,9 @@ export class Car {
 
   conditions(R) {
     this.tCond = 2;
-    const m = meteo(R.route.seed, this.s, R.heureDepart + R.t / 3600, this._m ??= {});
-    const c = this.c; c.hum = m.humide; c.pluie = m.pluie; c.nuit = m.nuit; c.temp = m.temp; c.vent = m.vent;
+    const m = meteo(R.route, this.s, R.heureDepart + R.t / 3600, this._m ??= {});
+    const c = this.c; c.hum = m.humide; c.pluie = m.pluie; c.nuit = m.nuit; c.temp = m.temp; c.vent = m.vent; c.voile = m.voile; c.sable = m.sable;
+    const T = temps(m); if (T.gene && T.id !== this.ciel && R.t > (this.tCiel ?? 0)) { this.tCiel = R.t + 900; this.noter(R, `entre dans ${T.dans}`, 'info'); } this.ciel = T.id;
     // Le pilote n'a que des estimations : plus les conditions sont dures, plus elles sont incertaines
     this.doute = M.incertitude(this.f, this.e, c, this.dens || 0);
     this.errD = noise1(R.t / 5, this.id + 57) * this.doute * ERREURS.placement;
@@ -71,7 +72,7 @@ export class Car {
   lecture(cle) { let x = this.lu.get(cle); if (x === undefined) { if (this.lu.size > 60) for (const k of this.lu.keys()) { this.lu.delete(k); if (this.lu.size < 40) break; } this.lu.set(cle, (x = M.ecartHumain(this.rand))); } return x; }
 
   secteur(R) { return Math.min(R.route.secteurs.length - 1, Math.floor(this.s / R.route.secteurs[0].s1)); }
-  allure(R) { return this.ordre?.al ?? this.plan.secteurs[this.secteur(R)].al; }
+  allure(R) { return this.ordre?.al ?? M.allureTenue(this.plan, this.secteur(R), this.c); }
 
   // ---- Décisions du copilote et de l'équipe ----
   anticiper(R) {
@@ -82,7 +83,7 @@ export class Car {
       const b = route.bivouacs.find((x) => x.s - this.s > 0 && x.s - this.s < 700 && x.i > this.bivVu);
       if (b) {
         this.bivVu = b.i;
-        const op = M.decisionBivouac(route, this.plan, this.f, e, b.i, this.c.hum);
+        const op = M.decisionBivouac(route, this.plan, this.f, e, b.i, humiditePrevue(route, b, R.heureDepart + R.t / 3600));
         if (op) this.stop = { s: b.s - 110 + (this.id % 14) * 16, aire: true, genre: 'bivouac', op, nom: b.nom };
       }
     }
@@ -98,7 +99,7 @@ export class Car {
     // Bifurcations : une mauvaise lecture oblige à faire demi-tour
     while (this.navI < route.nav.length && route.nav[this.navI].s < this.s) {
       const g = route.nav[this.navI++];
-      if (!this.stop && this.rand() < M.risqueErreur(this.f, e.fatigue, this.c.nuit, g.diff)) this.arreterIci(R, 'erreur', 60);
+      if (!this.stop && this.rand() < M.risqueErreur(e.fatigue, this.c, g.diff)) this.arreterIci(R, 'erreur', 60);
     }
   }
 
@@ -187,7 +188,7 @@ export class Car {
       while (iv < virages.length - 1 && virages[iv].s + virages[iv].len + 10 < sj) iv++;
       while (idg < dangers.length - 1 && dangers[idg].s + dangers[idg].len + 5 < sj) idg++;
       const croit = (EST[n] = virages[iv] && virages[iv].s > sent ? Math.exp(this.doute * this.lecture(iv)) : 1);
-      if (ro > route.RB[j] && dangers[idg] && dangers[idg].s > sent) ro = route.RB[j] + (ro - route.RB[j]) * Math.exp(-ERREURS.dangers * this.doute / f.nav * this.lecture(-1 - idg));
+      if (ro > route.RB[j] && dangers[idg] && dangers[idg].s > sent) ro = route.RB[j] + (ro - route.RB[j]) * Math.exp(-ERREURS.dangers * this.doute * this.lecture(-1 - idg));
       const bord = Math.abs(d) - HW[j]; if (bord > 0) ro += 0.25;
       // En pente, retenir ou pousser la voiture prend sa part d'adhérence : il en reste moins pour tourner
       const muj = M.adherence(f, e, SF[j], pr, c.hum), pousse = Math.min(0.8, (GR[j] < 0 ? 1.25 * Math.max(0, -GR[j] - 0.03) : GR[j]) / muj), kapE = kap / Math.sqrt(1 - pousse * pousse);

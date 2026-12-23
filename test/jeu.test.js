@@ -139,11 +139,12 @@ test('wiki : aucun chiffre écrit à la main, tout le contenu du jeu y est, et i
   const P = W.pages({ route }), tout = P.map(W.texte).join(' '), ids = P.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length); for (const p of P) for (const v of p.voir) assert.ok(ids.includes(v), `lien ${v}`);
   assert.ok(!/undefined|NaN|Infinity|null/.test(tout), tout.match(/.{40}(undefined|NaN|Infinity|null).{20}/)?.[0]);
-  for (const x of [...C.VEHICULES, ...C.PNEUS, ...C.PILOTES, ...C.COPILOTES, ...C.CLES_OPTIONS.flatMap((k) => [C.OPTIONS[k], ...C.OPTIONS[k].choix]), ...RT.SURFACES, ...RT.BIOMES, ...M.ALLURES, ...M.PRESSIONS, ...M.ORGANES]) assert.ok(tout.includes(x.nom), `${x.nom} manque au wiki`);
+  for (const x of [...C.VEHICULES, ...C.PNEUS, ...C.CLES_OPTIONS.flatMap((k) => [C.OPTIONS[k], ...C.OPTIONS[k].choix]), ...RT.SURFACES, ...RT.BIOMES, ...M.ALLURES, ...M.PRESSIONS, ...M.ORGANES]) assert.ok(tout.includes(x.nom), `${x.nom} manque au wiki`);
   for (const [n, F] of Object.entries(RT.FORMES)) assert.ok(tout.includes(n) && W.FORME_CONSEIL[F.f], n); for (const c of X.CAUSES.slice(1)) assert.ok(W.CAUSE_CONSEIL[c], c);
+  const { TEMPS } = await import('../shared/weather.js'), { ECHELLES } = await import('../shared/echelles.js'); for (const x of TEMPS) assert.ok(tout.includes(x.nom) && W.METEO_CONSEIL[x.id], x.id); for (const E of Object.values(ECHELLES)) for (const [, m] of E.crans) assert.ok(tout.includes(m), m);
   // Changer une règle change le wiki
   const lire = (id) => W.texte(W.pages({ route }).find((p) => p.id === id)), essai = (o, k, v, id, attendu) => { const a = o[k]; o[k] = v; try { assert.match(lire(id), attendu); } finally { o[k] = a; } };
-  essai(C.VEHICULES[0], 'cout', 777, 'voitures', /777 k€/); essai(X.INCIDENTS.panne, 'base', 7260, 'incidents', /2 h 01/); essai(X.COURSE, 'ecartDepart', 77, 'deroulement', /toutes les 77 secondes/); essai(C.OPTIONS.moteur.choix[2], 'kw', 1.33, 'equipement', /puissance \+33 %/); essai(M.PRESSIONS[0], 'vmax', 20, 'pneus', /72 km\/h/);
+  essai(C.VEHICULES[0], 'cout', 777, 'voitures', /777 k€/); essai(X.INCIDENTS.panne, 'base', 7260, 'incidents', /2 h 01/); essai(X.COURSE, 'ecartDepart', 77, 'deroulement', /toutes les 77 secondes/); essai(C.OPTIONS.moteur.choix[2], 'kw', 1.33, 'equipement', /puissance \+33 %/); essai(X.METEO, 'derive', 77, 'meteo', /environ 77 km\/h/); essai(M.PRESSIONS[0], 'vmax', 20, 'pneus', /72 km\/h/);
 });
 
 test('plusieurs voitures qui s’arrêtent au même endroit trouvent chacune une place et repartent', () => {
@@ -153,13 +154,13 @@ test('plusieurs voitures qui s’arrêtent au même endroit trouvent chacune une
 });
 
 /** Une voiture seule, conditions imposées. doute : le pilote peut se tromper ou non. */
-function couche({ al = 2, froid = 1, doute = true, e = {}, c = {}, km = 45 }) {
+function couche({ al = 2, doute = true, e = {}, c = {}, km = 45 }) {
   let talus = 0, travers = 0, t = 0;
   for (const g of [2, 3]) {
-    const r = racingLine(buildRoute(g)), f = { ...fiche(SETUP_DEFAUT), froid: doute ? froid : 1e9 }, plan = M.planDefaut(r, al); plan.bivouacs.forEach((b) => { b.arret = 'non'; });
+    const r = racingLine(buildRoute(g)), f = fiche(SETUP_DEFAUT), plan = M.planDefaut(r, al); plan.bivouacs.forEach((b) => { b.arret = 'non'; });
     const v = new Car({ id: g, nom: 'v', f, setup: SETUP_DEFAUT, plan, rand: rng(g + 40) }), R = { route: r, t: 0, heureDepart: 11, cars: [v], emit() {} }, s0 = 400e3; v.placer(R, s0, 0); v.navI = 1e9; v.prochCrev = 1e9; v.bivVu = 99;
     const cond = v.conditions.bind(v), choc = v.choc.bind(v); v.choc = (a, q, genre) => { if (genre === 'sortie') talus++; choc(a, q, genre); };
-    v.conditions = (a) => { cond(a); Object.assign(v.c, { hum: 0, pluie: 0, nuit: 0, temp: 20 }, c); v.doute = M.incertitude(f, v.e, v.c); };
+    v.conditions = (a) => { cond(a); Object.assign(v.c, { hum: 0, pluie: 0, nuit: 0, temp: 20, voile: 0, sable: 0 }, c); v.doute = doute ? M.incertitude(f, v.e, v.c) : 0; if (!doute) v.errD = 0; };
     while (v.s < s0 + km * 1000 && R.t < 9000) { v.e.fuel = 200; v.e.usure = e.usure ?? 0; v.e.fatigue = e.fatigue ?? 0; for (const k in v.e.dmg) v.e.dmg[k] = e.dmg ?? 0; v.step(R); R.t += DT; if (v.vx > 4 && Math.abs(v.vy / v.vx) > 0.7) travers++; }
     assert.ok(v.s >= s0 + km * 1000, 'va au bout'); t += R.t;
   }
@@ -169,10 +170,10 @@ const DUR = { e: { fatigue: 0.85, usure: 0.85, dmg: 0.5 }, c: { hum: 1, pluie: 1
 test('cœur du pilote : sans erreur de jugement, aucune sortie de route, même quand tout se cumule', () => {
   for (const x of [{}, { al: 4 }, DUR]) { const r = couche({ ...x, doute: false }); assert.equal(r.talus, 0, JSON.stringify(x)); assert.equal(r.travers, 0, JSON.stringify(x)); }
 });
-test('couche des erreurs : chaque condition augmente le risque, le sang-froid le réduit, et tout se cumule en piste', () => {
-  const f = fiche(SETUP_DEFAUT), e0 = M.etatInitial(f, SETUP_DEFAUT), calme = { hum: 0, nuit: 0 }, p = (e = {}, c = {}, al = 2, dens = 0, ff = f) => M.risqueSortie(ff, { ...e0, ...e }, al, { ...calme, ...c }, dens), base = p();
-  for (const [n, q] of Object.entries({ fatigue: p({ fatigue: 0.8 }), nuit: p({}, { nuit: 1 }), pluie: p({}, { hum: 1 }), poussiere: p({}, {}, 2, 0.8), pneus: p({ usure: 0.9 }), degats: p({ dmg: { ...e0.dmg, chassis: 0.6, suspension: 0.6 } }) })) assert.ok(q > base * 1.2, `${n} : ${q} contre ${base}`);
-  for (let a = 1; a < 5; a++) assert.ok(p({}, {}, a) > p({}, {}, a - 1)); assert.ok(p({}, {}, 2, 0, { ...f, froid: 1.4 }) < base);
+test('couche des erreurs : chaque condition augmente le risque, et tout se cumule en piste', () => {
+  const f = fiche(SETUP_DEFAUT), e0 = M.etatInitial(f, SETUP_DEFAUT), calme = { hum: 0, nuit: 0 }, p = (e = {}, c = {}, al = 2, dens = 0) => M.risqueSortie(f, { ...e0, ...e }, al, { ...calme, ...c }, dens), base = p();
+  for (const [n, q] of Object.entries({ fatigue: p({ fatigue: 0.8 }), nuit: p({}, { nuit: 1 }), pluie: p({}, { hum: 1 }), brouillard: p({}, { voile: 1 }), poussiere: p({}, {}, 2, 0.8), pneus: p({ usure: 0.9 }), degats: p({ dmg: { ...e0.dmg, chassis: 0.6, suspension: 0.6 } }) })) assert.ok(q > base * 1.2, `${n} : ${q} contre ${base}`);
+  for (let a = 1; a < 5; a++) assert.ok(p({}, {}, a) > p({}, {}, a - 1));
   const calmeP = couche({}), durP = couche({ ...DUR, al: 3 }); assert.ok(calmeP.talus <= 1, `calme ${calmeP.talus}`); assert.ok(durP.talus >= 3, `dur ${durP.talus}`);
 });
 test('risque et récompense : Maximum ne se tient pas toute la course, le repos est utile, les plans conseillés ne sont pas pires', () => {
@@ -194,4 +195,37 @@ test('classement en piste : écart réel avec la voiture de devant, sans compens
   const p = r.piste(); assert.deepEqual([p.get(1).rang, p.get(0).rang, p.get(2).rang], [0, 1, 2]);
   assert.equal(p.get(1).delta, 0); assert.ok(Math.abs(p.get(0).delta - 200) < 1e-9, `${p.get(0).delta}`); assert.equal(p.get(2).delta, null); // la voiture 1 est passée au km 2,5 à t = 800
   const k = r.classement().find((x) => x.car.id === 0); assert.ok(Math.abs(k.d - 100) < 1e-9, `chrono ${k.d}`); // 900 s de course contre 800
+});
+
+test('météo : même temps pour tous, valeurs bornées, prévision qui se précise en approchant, temps variés', async () => {
+  const W = await import('../shared/weather.js'), vus = new Set(); let loin = 0, pres = 0, n = 0;
+  for (const g of [1, 2, 3]) {
+    const r = buildRoute(g);
+    for (let i = 0; i < 1200; i++) {
+      const s = (i / 1200) * r.total, h = 18 + (i / 1200) * 22, m = W.meteo(r, s, h); vus.add(W.temps(m).id); assert.deepEqual(W.meteo(r, s, h), m);
+      for (const k of ['pluie', 'humide', 'nuages', 'vent', 'brume', 'sable', 'voile', 'nuit']) assert.ok(m[k] >= 0 && m[k] <= 1, `${k} ${m[k]}`); assert.ok(m.humide >= m.pluie);
+      const vrai = m.humide > 0.35 ? 1 : 0, err = (now) => (W.prevision(r, s, h, now).risquePluie - vrai) ** 2; loin += err(h - 20); pres += err(h - 1); n++;
+    }
+  }
+  assert.ok(pres < loin * 0.6, `erreur proche ${pres / n}, lointaine ${loin / n}`); for (const id of ['pluie', 'orage', 'brouillard', 'tempete', 'clair']) assert.ok(vus.has(id), id);
+});
+test('consignes météo : le pilote lève le pied tout seul, et le pari change les pneus montés', () => {
+  const f = fiche(SETUP_DEFAUT), p = M.planDefaut(route, 3), mauvais = { hum: 1, voile: 0 }, beau = { hum: 0, voile: 0 }; assert.equal(M.allureTenue(p, 0, mauvais), 3); p.regles.meteo = 2; assert.equal(M.allureTenue(p, 0, mauvais), 1); assert.equal(M.allureTenue(p, 0, { hum: 0, voile: 1 }), 1); assert.equal(M.allureTenue(p, 0, beau), 3);
+  const e = { ...M.etatInitial(f, SETUP_DEFAUT), usure: 0.9, stock: [1, 1, 1, 1] }, terre = { ...route, secteurs: route.secteurs.map((q) => ({ ...q, surf: [0, 0, 0, 0, 1, 0] })) }, pneu = (pari, hum) => M.decisionBivouac(terre, { ...p, regles: { ...p.regles, pari } }, f, e, 2, hum).pneu;
+  assert.equal(pneu('prevision', 1), 3); assert.equal(pneu('pluie', 0), 3); assert.notEqual(pneu('sec', 1), 3);
+  const q = M.nettoyerPlan(route, { regles: { meteo: 9, pari: 'x' } }).regles; assert.equal(q.meteo, 2); assert.equal(q.pari, 'prevision');
+});
+test('conseiller : il voit les gaffes grossières, ses solutions tiennent parole, et il laisse tranquille un plan solide', async () => {
+  const K = await import('../shared/conseils.js'), W = await import('../shared/weather.js'), o = { heureDepart: 18 }, ev = (s, p) => estimer(route, fiche(s), s, p, o);
+  const lire = (setup, plan) => { const est = ev(setup, plan), meteo = route.secteurs.map((q) => W.prevision(route, (q.s0 + q.s1) / 2, 18 + est.secteurs[q.i].tDeb / 3600, 18)); return K.diagnostic({ route, f: fiche(setup), setup, plan, est, meteo }).map((d) => ({ ...d, effet: d.fix && K.comparer(est, ev(d.fix.s, d.fix.p)) })).map((d) => ({ ...d, verdict: K.juger(d, d.effet) })); };
+  const nul = M.planDefaut(route, 4); Object.assign(nul.regles, { pneus: 100, repos: 100, reparer: 100 }); const L = lire({ ...SETUP_DEFAUT, secours: 0, phares: 'serie' }, nul), ids = L.map((d) => d.id);
+  for (const id of ['vite', 'fatigue', 'secours', 'phares']) assert.ok(ids.includes(id), `${id} manque : ${ids}`); assert.ok(L.filter((d) => d.verdict === 'gaffe').length >= 2);
+  for (const d of L) if (d.fix) assert.ok(coutSetup(d.fix.s) <= BUDGET, d.fix.nom);
+  const bon = lire(SETUP_DEFAUT, planConseille(route, fiche(SETUP_DEFAUT), SETUP_DEFAUT, 'equilibre', o)); assert.equal(bon.filter((d) => d.verdict === 'gaffe').length, 0, bon.filter((d) => d.verdict === 'gaffe').map((d) => d.titre).join());
+});
+test('fourchette et échelles : bornes cohérentes, crans complets, consignes proposées dans les limites', async () => {
+  const E = await import('../shared/echelles.js'), X = await import('../shared/regles.js'), C = await import('../shared/catalog.js'), r = estimer(route, fiche(SETUP_DEFAUT), SETUP_DEFAUT, M.planDefaut(route), { heureDepart: 18 });
+  assert.ok(r.min < r.total && r.total < r.max && (r.max - r.min) / r.total < 0.2); for (const [k, q] of Object.entries(E.ECHELLES)) { assert.equal(E.cran(k, 1e9), q.crans.length - 1); assert.equal(E.cran(k, -1e9), 0); }
+  for (const [k, l] of Object.entries(X.CRANS)) for (const [v] of l) assert.ok(v >= X.BORNES[k][0] && v <= X.BORNES[k][1]); for (const k in X.CRANS) assert.ok(X.CRANS[k].some(([v]) => v === X.REGLES_DEFAUT[k]), k);
+  for (const v of C.VEHICULES) for (const q of E.profil(fiche({ ...SETUP_DEFAUT, vehicule: v.id }))) assert.ok(q.note >= 1 && q.note <= 5);
 });

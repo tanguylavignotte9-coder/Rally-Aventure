@@ -1,19 +1,27 @@
 // Lecture d'un secteur, partagée par Préparer / Stratégie, Parcours et le GPS du direct : mêmes heures, même météo, mêmes conseils partout.
 import { h, s, COUL_SURF } from '/util.js';
 import { STEP, SURFACES } from '/shared/route.js';
-import { prevision } from '/shared/weather.js';
+import { relatif } from '/shared/echelles.js';
+import { niveau } from './jauges.js';
+import { prevision, tempsPrevu } from '/shared/weather.js';
 
 /** Météo attendue au passage de l'équipe dans le secteur. */
 export function previsions(app, q) {
-  const hp = app.passage(q.i), m = prevision(app.route.seed, (q.s0 + q.s1) / 2, hp, app.meta.phase === 'inscription' ? app.heureDepart() : app.heureCourse());
-  return { hp, risque: m.risque, temp: Math.round(m.temp), nuit: m.nuit > 0.5 };
+  const hp = app.passage(q.i), m = prevision(app.route, (q.s0 + q.s1) / 2, hp, app.meta.phase === 'inscription' ? app.heureDepart() : app.heureCourse());
+  return { ...m, hp, temp: Math.round(m.temp), nuit: m.nuit > 0.5, T: tempsPrevu(m) };
+}
+/** Traits d'un secteur, comparés à la moyenne du parcours (trois crans). */
+export function traits(route, q) {
+  const S = route.secteurs, moy = (f) => S.reduce((t, x) => t + f(x), 0) / S.length, L = [['Virages serrés', (x) => x.virages], ['Dangers', (x) => x.dangers + 2 * x.dangers3], ['Montées', (x) => x.deniv], ['Chemin abîmé', (x) => x.rough]], M = ['très peu', 'peu', 'moyen', 'beaucoup', 'énormément'];
+  return h('div.niveaux', {}, L.map(([nom, f]) => { const n = relatif(f(q), moy(f)); return niveau(nom, n, M[n - 1], { ton: n > 4 ? 'mauvais' : n > 3 ? 'moyen' : 'neutre', aide: 'Comparé à la moyenne de ce parcours' }); }));
 }
 /** L'avis du copilote : ce que le terrain et la météo demandent. */
 export function conseils(q, m) {
   const c = [];
   if (q.surf[0] > 0.35) c.push('Sable : pression basse et pneus Sable aident nettement.'); if (q.surf[2] > 0.3) c.push('Roche : pneus Renforcés ou pression haute contre les crevaisons.');
   if (q.surf[5] > 0.45) c.push('Goudron : bon endroit pour attaquer, il ménage la suspension.'); if (q.rough > 0.45) c.push('Chemin cassant : l’allure 2 ou 3 épargne la suspension.');
-  if (m.risque > 0.45) c.push(q.surf[3] > 0.2 ? 'Pluie probable sur de la terre : attention à la boue.' : 'Pluie probable : sol plus glissant, garde de la marge.'); if (m.nuit) c.push('Probablement de nuit : l’éclairage compte.');
+  if (m.risquePluie > 0.35) c.push(q.surf[3] + q.surf[4] > 0.25 ? 'La terre peut tourner en boue : pneus Boue ou un cran de moins.' : 'Sol glissant à prévoir : garde de la marge.');
+  if (m.risqueVoile > 0.35) c.push(m.sable > m.brume ? 'Sable en suspension : on y voit mal et le moteur s’encrasse.' : 'Vue bouchée : mieux vaut ne pas attaquer.'); if (m.temp > 33) c.push('Forte chaleur : pneus, moteur et pilote fatiguent plus vite.'); if (m.nuit) c.push('Probablement de nuit : l’éclairage compte.');
   return c.length ? c : ['Secteur sans piège particulier.'];
 }
 export const difficulte = (n) => h('span.diff', { 'aria-label': `Difficulté ${n} sur 5` }, '●'.repeat(n) + '○'.repeat(5 - n));
