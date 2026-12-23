@@ -74,14 +74,24 @@ export class Race {
     this.fil.push(e); if (this.fil.length > 200) this.fil.shift(); this.onEvent?.(e);
   }
 
+  /** Temps de course d'une voiture quand elle est passée au point s. */
+  passeA(c, s) {
+    const k = Math.floor(s / 1000), t0 = c.chrono[k] ?? 0, s1 = Math.min((k + 1) * 1000, c.s), t1 = c.chrono[k + 1] ?? c.tFin ?? this.t - c.tDepart;
+    return t0 + (t1 - t0) * Math.min(1, (s - k * 1000) / Math.max(1, s1 - k * 1000));
+  }
+  /** Ordre réel sur la piste, et temps qui sépare chaque voiture de celle qui la précède au même endroit, sans tenir compte des heures de départ. */
+  piste() {
+    const heure = (c) => c.tFin + c.tDepart, L = [...this.cars].sort((a, b) => (a.tFin !== null && b.tFin !== null ? heure(a) - heure(b) : b.s - a.s || a.tDepart - b.tDepart));
+    return new Map(L.map((c, i) => { const p = L[i - 1]; return [c.id, { rang: i, delta: !p ? 0 : c.etat === 'attente' ? null : (c.tFin !== null ? heure(c) : this.t) - p.tDepart - this.passeA(p, c.s) }]; }));
+  }
+
   /** Classement au temps : chacun est comparé au passage de la voiture la plus avancée au même endroit. */
   classement() {
     const partis = this.cars.filter((c) => c.etat !== 'attente'), ref = partis.reduce((a, c) => (!a || c.s > a.s ? c : a), null);
     const rows = this.cars.map((c) => {
       if (c.etat === 'attente') return { car: c, d: 1e7 + c.tDepart };
       if (c.tFin !== null) { const g = ref.tFin ?? ref.chrono.at(-1); return { car: c, d: c.tFin - g }; }
-      const km = c.s / 1000, k = Math.floor(km), t0 = ref.chrono[k] ?? 0, t1 = ref.chrono[k + 1] ?? this.t - ref.tDepart, rk = c === ref ? 0 : t0 + (t1 - t0) * (km - k);
-      return { car: c, d: c === ref ? 0 : this.t - c.tDepart - rk };
+      return { car: c, d: c === ref ? 0 : this.t - c.tDepart - this.passeA(ref, c.s) };
     }).sort((a, b) => a.d - b.d);
     const d0 = rows[0]?.d ?? 0; rows.forEach((r) => (r.ecart = r.d > 9e6 ? null : r.d - d0));
     return rows;
@@ -96,7 +106,8 @@ export class Race {
     };
   }
   live() {
-    return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: ecart === null ? null : Math.round(ecart * 10) / 10, s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
+    const P = this.piste(), dixieme = (x) => (x === null ? null : Math.round(x * 10) / 10);
+    return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: dixieme(ecart), pr: P.get(c.id).rang, pd: dixieme(P.get(c.id).delta), s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
   }
   detail(joueur) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;

@@ -1,41 +1,12 @@
-// Graphiques de stratégie et de parcours (SVG), avec lecture au survol ou au doigt.
-import { s, h, montrerBulle, cacherBulle, heure, duree, pc, COUL_SURF } from '/util.js';
+// Graphiques du parcours (SVG), avec lecture au survol ou au doigt.
+import { s, h, montrerBulle, cacherBulle, COUL_SURF } from '/util.js';
 import { SURFACES, STEP } from '/shared/route.js';
 import { ALLURES } from '/shared/model.js';
 
-const W = 800;
 const suivre = (svg, f) => {
   const m = (e) => { const r = svg.getBoundingClientRect(); f((e.clientX - r.left) / r.width, e); };
   svg.addEventListener('pointermove', m); svg.addEventListener('pointerdown', m); svg.addEventListener('pointerleave', () => { cacherBulle(); f(null); });
 };
-
-/** Quatre petits graphiques alignés sur le même axe des heures. */
-export function grapheEtat(est, f, heureDepart, largeur = 760) {
-  const W = largeur, g = 104, dr = 44, series = [['Carburant', (e) => e.fuel / f.res, 0.12, 'bas'], ['Usure pneus', (e) => e.usure, 0.8, 'haut'], ['Fatigue', (e) => e.fatigue, 0.75, 'haut'], ['Mécanique', (e) => e.max, 0.6, 'haut']];
-  const hg = 54, H = series.length * hg + 40, t0 = est.secteurs[0]?.tDeb ?? 0, t1 = est.total, x = (t) => g + ((t - t0) / (t1 - t0)) * (W - g - dr);
-  const pts = []; for (const q of est.secteurs) { pts.push([q.tDeb, q.avant, q]); pts.push([q.tFin, q.apres, q]); }
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Évolution du carburant, des pneus, de la fatigue et de la mécanique pendant la course' });
-  for (const q of est.secteurs) if (q.nuit > 0.5) svg.append(s('rect', { x: x(q.tDeb), y: 0, width: x(q.tFin) - x(q.tDeb) + 0.5, height: H - 34, fill: '#7f9bff', opacity: 0.09 }));
-  for (const a of est.arrets) svg.append(s('rect', { x: x(a.t), y: 0, width: Math.max(2, x(a.t + a.duree) - x(a.t)), height: H - 34, fill: '#ffc531', opacity: 0.28 }));
-  series.forEach(([nom, val, seuil, sens], i) => {
-    const y0 = i * hg + 8, y = (v) => y0 + (1 - v) * (hg - 14);
-    svg.append(s('line', { x1: g, x2: W - dr, y1: y(0), y2: y(0), stroke: '#30434a' }), s('line', { x1: g, x2: W - dr, y1: y(seuil), y2: y(seuil), stroke: '#ff6257', 'stroke-dasharray': '2 4', opacity: 0.6 }));
-    svg.append(s('text', { x: 0, y: y(0.5) + 4, class: 'fort' }, nom));
-    const d = pts.map(([t, e], k) => `${k ? 'L' : 'M'}${x(t).toFixed(1)} ${y(val(e)).toFixed(1)}`).join('');
-    svg.append(s('path', { d: `${d}L${x(t1)} ${y(0)}L${x(t0)} ${y(0)}Z`, fill: '#7fb2d9', opacity: 0.12 }), s('path', { d, fill: 'none', stroke: '#7fb2d9', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-    svg.append(s('text', { x: W - dr + 6, y: Math.min(y(0), Math.max(y0 + 10, y(val(pts.at(-1)[1])) + 4)) }, pc(val(pts.at(-1)[1]))));
-  });
-  const pas = (t1 - t0) / 3600 > 14 ? 4 : (t1 - t0) / 3600 > 6 ? 2 : 1;
-  for (let k = Math.ceil(heureDepart + t0 / 3600); k <= heureDepart + t1 / 3600; k++) if (k % pas === 0) svg.append(s('text', { x: x((k - heureDepart) * 3600), y: H - 14, 'text-anchor': 'middle' }, `${k % 24} h`));
-  const fil = s('line', { y1: 0, y2: H - 34, stroke: '#f3ecdc', opacity: 0 }); svg.append(fil);
-  suivre(svg, (u, e) => {
-    if (u === null) return fil.setAttribute('opacity', 0);
-    const t = t0 + ((u * W - g) / (W - g - dr)) * (t1 - t0); let k = 0; for (let i = 0; i < pts.length; i++) if (Math.abs(pts[i][0] - t) < Math.abs(pts[k][0] - t)) k = i;
-    const [tt, v, q] = pts[k]; fil.setAttribute('x1', x(tt)); fil.setAttribute('x2', x(tt)); fil.setAttribute('opacity', 0.8);
-    montrerBulle(`${heure(heureDepart + tt / 3600)} · secteur ${q.i + 1}\n${Math.round(v.fuel)} L  carburant\n${pc(v.usure)}  usure pneus\n${pc(v.fatigue)}  fatigue\n${pc(v.max)}  organe le plus abîmé`, e.clientX, e.clientY);
-  });
-  return h('div.graph', {}, svg, h('div.petit.muet', {}, 'Jaune : arrêts au bivouac. Zone bleutée : nuit. Pointillés : zone à risque.'));
-}
 
 /** Profil d'altitude coloré par surface. */
 export function profil(route, s0, s1, { marqueurs = [], hauteur = 150, clic, titre } = {}) {
@@ -74,4 +45,3 @@ export function melangeSurfaces(q) { return h('span.terrain', {}, ...q.surf.map(
 export function boutonsAllure(val, change, off = false) {
   return h('div.allure', { role: 'group', 'aria-label': 'Allure' }, ...ALLURES.map((a, k) => h(`button.al${k}`, { type: 'button', 'aria-pressed': k === val, 'aria-label': a.nom, disabled: off, bulle: `${a.nom} : ${a.desc}`, onclick: () => change(k) }, String(k + 1))));
 }
-export { duree };

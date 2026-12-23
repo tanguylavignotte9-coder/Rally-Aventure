@@ -21,7 +21,7 @@ npm start
 
 La fenêtre du serveur affiche le **code organisateur**. Dans le jeu : clique sur ton pseudo, saisis ce code, puis programme ou donne le départ. Tu peux aussi accélérer le temps (×5, ×20, ×60) pour tester.
 
-Le fichier `config.json`, créé au premier lancement, contient le port, le code organisateur, l'heure de départ par défaut et la longueur du parcours. Sans aucun inscrit à l'heure dite, le départ est repoussé au lendemain.
+Le fichier `config.json`, créé au premier lancement, contient le port, le code organisateur et l'heure de départ par défaut. Sans aucun inscrit à l'heure dite, le départ est repoussé au lendemain.
 
 ## Inviter des amis avec Cloudflare
 

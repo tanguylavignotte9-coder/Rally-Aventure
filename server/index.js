@@ -12,7 +12,7 @@ import { COURSE } from '../shared/regles.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FCONF = path.join(RACINE, 'config.json');
-const conf = { port: 8080, codeAdmin: crypto.randomBytes(4).toString('hex'), heureDepart: COURSE.heureDepart, longueurKm: COURSE.longueurKm };
+const conf = { port: 8080, codeAdmin: crypto.randomBytes(4).toString('hex'), heureDepart: COURSE.heureDepart }; // pas de règle du jeu ici : le fichier, écrit au premier lancement, figerait l'ancienne valeur
 if (fs.existsSync(FCONF)) Object.assign(conf, JSON.parse(fs.readFileSync(FCONF, 'utf8')));
 else fs.writeFileSync(FCONF, JSON.stringify(conf, null, 2));
 if (process.env.PORT) conf.port = +process.env.PORT;
@@ -50,7 +50,7 @@ function prochainDepart() {
   return +d;
 }
 function nouvelleCourse(seed = crypto.randomInt(1, 2 ** 31)) {
-  race = new Race({ seed, longueurKm: conf.longueurKm, onEvent: (e) => tous({ t: 'evt', e }), onPhase: () => publier() });
+  race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => tous({ t: 'evt', e }), onPhase: () => publier() });
   race.departPrevu = prochainDepart(); publier();
 }
 function etatPour(ws) {

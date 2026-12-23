@@ -2,6 +2,7 @@
 // Le tracé avance toujours vers l'est (x croissant) : il ne se recoupe jamais.
 import { sin, cos, exp, pow } from './exact.js'; // jamais Math.sin, Math.cos, Math.exp ni ** ici : ils varient d'un navigateur à l'autre
 import { COURSE } from './regles.js';
+import { nommer } from './lieux.js';
 import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 
 export const STEP = 5; // m entre deux points du tracé
@@ -32,8 +33,6 @@ export const BIOMES = [
 ];
 
 export const NB_SECTEURS = 24, SECTEURS_PAR_ETAPE = 3;
-const LIEUX_A = ['Aïn', 'Oued', 'Bir', 'Ksar', 'Djebel', 'Erg', 'Tizi', 'Hassi', 'Dar', 'Tin'];
-const LIEUX_B = ['Zerka', 'Tamlalt', 'Mellouk', 'Sahli', 'Ouzra', 'Khamsin', 'Adrar', 'Nefza', 'Taghit', 'Rhamra', 'Ifri', 'Assouf', 'Belma', 'Izri', 'Fadna', 'Guemra', 'Tarfa', 'Zagour'];
 
 export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
   const R = rng(seed);
@@ -41,19 +40,14 @@ export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
   const total = (N - 1) * STEP;
   const route = { seed, N, total, longueurKm };
 
-  // Noms de lieux
-  const noms = new Set();
-  while (noms.size < 40) noms.add(`${R.pick(LIEUX_A)} ${R.pick(LIEUX_B)}`);
-  const noms_ = [...noms];
-
   // Zones calmes : départ, bivouacs, arrivée
   const secteurs = [], bivouacs = [];
   const secLen = total / NB_SECTEURS;
-  for (let i = 0; i < NB_SECTEURS; i++) secteurs.push({ i, s0: i * secLen, s1: (i + 1) * secLen, nom: noms_[i + 1] });
+  for (let i = 0; i < NB_SECTEURS; i++) secteurs.push({ i, s0: i * secLen, s1: (i + 1) * secLen });
   for (let k = SECTEURS_PAR_ETAPE; k < NB_SECTEURS; k += SECTEURS_PAR_ETAPE)
-    bivouacs.push({ i: bivouacs.length, s: k * secLen, secteur: k, nom: noms_[k] });
+    bivouacs.push({ i: bivouacs.length, s: k * secLen, secteur: k });
   const calmes = [[0, 400], ...bivouacs.map((b) => [b.s - 350, b.s + 350]), [total - 500, total]];
-  route.depart = noms_[0]; route.arrivee = noms_[NB_SECTEURS]; route.secteurs = secteurs; route.bivouacs = bivouacs;
+  route.secteurs = secteurs; route.bivouacs = bivouacs;
 
   // Enchaînement des terrains
   const sections = [];
@@ -63,7 +57,7 @@ export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
     let j = sac.findIndex((b) => b !== prev); if (j < 0) { sac = []; continue; }
     const b = s === 0 ? 1 : sac.splice(j, 1)[0];
     const len = R.range(16e3, 48e3);
-    sections.push({ b, s0: s, s1: Math.min(total, s + len), x0: 0, nom: `${BIOMES[b].nom} (${R.pick(LIEUX_B)})` });
+    sections.push({ b, s0: s, s1: Math.min(total, s + len), x0: 0, nom: BIOMES[b].nom });
     s += len; prev = b;
   }
   route.sections = sections;
@@ -161,6 +155,7 @@ export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
   for (let i = 1; i < N - 1; i++) { GR[i] = (Y[i + 1] - Y[i - 1]) / (2 * STEP); KV[i] = (Y[i + 1] - 2 * Y[i] + Y[i - 1]) / (STEP * STEP); }
   Object.assign(route, { HW, RO, RB, DG, SF, BI, Y, GR, KV, dangers, nav });
   resumeSecteurs(route);
+  nommer(route, rng(seed ^ 0x4c494555)); // hasard à part : changer les noms ne change pas le tracé
   return route;
 }
 

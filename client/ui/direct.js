@@ -5,6 +5,7 @@ import { PNEUS, fiche, CLES_OPTIONS } from '/shared/catalog.js';
 import * as M from '/shared/model.js';
 import { INCIDENTS, CAUSES, RISQUES } from '/shared/regles.js';
 import { boutonsAllure } from './graphes.js';
+import { creerGps } from './gps.js';
 
 const OPS = Object.fromEntries(Object.entries(INCIDENTS).map(([k, x]) => [k, x.nom]));
 const CAMS = [['auto', 'Réalisation TV'], ['heli', 'Hélico'], ['suivi', 'Poursuite'], ['bord', 'Bord de piste'], ['capot', 'Embarquée'], ['libre', 'Libre']];
@@ -13,25 +14,29 @@ export function vueDirect(el, app) {
   let tele = null, chargement = null, cible = null, manuel = false, ouvert = false, duree_ = 'secteur';
   const canvas = h('canvas.scene', { 'aria-label': 'Retransmission 3D de la course' }), tour = h('div.hud.tour'), synthe = h('div.hud.synthe'), duel = h('div.hud.duel', { hidden: true }), cams = h('div.hud.cams'), fil = h('div.hud.fil', { 'aria-live': 'polite' }), stand = h('div.hud.stand'), apercu = h('div.hud.apercu');
   el.append(canvas, tour, synthe, duel, cams, fil, stand, apercu);
-  const v = (id) => app.meta.cars[id];
+  const gps = creerGps(el, app), v = (id) => app.meta.cars[id];
 
   function dessinerCams() {
     cams.replaceChildren(...[h('select', { 'aria-label': 'Caméra', onchange: (e) => { if (tele) tele.mode = e.target.value; } }, CAMS.map(([k, n]) => h('option', { value: k, selected: (tele?.mode ?? 'auto') === k }, n))), ...CAMS.map(([k, n]) => h('button.cam', { 'aria-pressed': (tele?.mode ?? 'auto') === k, onclick: () => { if (tele) tele.mode = k; dessinerCams(); } }, n)), app.meta.monId !== null && h('button', { 'aria-pressed': cible === app.meta.monId && manuel, onclick: () => suivre(app.meta.monId) }, 'Ma voiture'), h('button', { 'aria-pressed': !!tele?.son, onclick: () => { tele?.basculerSon(); dessinerCams(); } }, tele?.son ? 'Son actif' : 'Son coupé'), app.meta.monId !== null && h('button.bascule', { onclick: () => { ouvert = !ouvert; stand.classList.toggle('ouvert', ouvert); } }, 'Mon équipe')].filter(Boolean));
   }
   function suivre(id) { if (manuel && cible === id) { manuel = false; } else { manuel = true; cible = id; } if (tele) tele.cible = manuel ? cible : null; dessinerTour(); dessinerCams(); }
-  let lignes = []; const titre = h('span');
+  // Deux lectures du classement : au temps de course (départs décalés compensés) ou écart réel avec la voiture de devant
+  let lignes = [], mode = localStorage.getItem('classement') === 'piste' ? 'piste' : 'chrono'; const titre = h('span');
+  const modes = [['chrono', 'Au chrono', 'Écart avec le premier, départs décalés compensés'], ['piste', 'En piste', 'Ordre sur la route, et écart réel avec la voiture de devant']].map(([k, n, aide]) => h('button', { type: 'button', 'data-k': k, bulle: aide, onclick: () => { mode = k; localStorage.setItem('classement', k); dessinerTour(); } }, n));
+  const delta = (r) => (r.pr === 0 ? 'En tête' : r.pd === null ? 'à venir' : r.pd < 0.05 ? '+0.0' : ecart(r.pd));
   function dessinerTour() {
     const L = app.live; if (!L) { tour.hidden = true; return; } tour.hidden = false; const suivi = tele?.sujet ?? cible;
     if (lignes.length !== L.cl.length) {
       lignes = L.cl.map(() => { const l = { rg: h('span.rg'), i: h('i'), nm: h('span.nm'), ec: h('span.ec') }; l.b = h('button', { onclick: () => suivre(l.r.id), bulle: () => `${v(l.r.id).nom}\nkm ${Math.round(l.r.s / 1000)} · ${l.r.dbl} dépassement${l.r.dbl > 1 ? 's' : ''}\n${duree(l.r.arr)} à l’arrêt · pointe ${l.r.vm} km/h` }, l.rg, l.i, l.nm, l.ec); return l; });
-      tour.replaceChildren(h('div.tete', {}, h('span', {}, 'Classement'), titre), ...lignes.map((l) => l.b));
+      tour.replaceChildren(h('div.tete', {}, h('span', {}, 'Classement'), titre), h('div.segment', { role: 'group', 'aria-label': 'Type de classement' }, modes), ...lignes.map((l) => l.b));
     }
     titre.textContent = app.meta.phase === 'fin' ? 'FINAL' : 'DIRECT';
-    L.cl.forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.b.className = r.id === app.meta.monId ? 'moi' : ''; l.b.setAttribute('aria-pressed', suivi === r.id); l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.textContent = c.nom; l.ec.textContent = r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e); });
+    for (const b of modes) b.setAttribute('aria-pressed', b.dataset.k === mode);
+    (mode === 'piste' ? [...L.cl].sort((a, b) => a.pr - b.pr) : L.cl).forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.b.className = r.id === app.meta.monId ? 'moi' : ''; l.b.setAttribute('aria-pressed', suivi === r.id); l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.textContent = c.nom; l.ec.textContent = mode === 'piste' ? (r.et === 2 ? OPS[r.op] : delta(r)) : r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e); });
   }
   let ped = null, vit = null, pq = null, tPq = 0, info = null, dernier = null;
   function dessinerSynthe() {
-    const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
+    const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; gps.cacher(); el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
     const c = v(id), rg = L.cl.findIndex((r) => r.id === id), r = L.cl[rg], q = app.route.secteurs[Math.min(app.route.secteurs.length - 1, Math.floor(r.s / app.route.secteurs[0].s1))];
     if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), h('span', {}, `${c.pilote} / ${c.copilote}`), h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
     info.textContent = `P${rg + 1} · km ${Math.round(r.s / 1000)} · ${r.et === 2 ? `${OPS[r.op]}, encore ${minutes(r.reste)}` : r.et === 3 ? 'Arrivé' : r.et === 0 ? `Départ dans ${minutes(c.tDepart - L.T)}` : `${SURFACES[app.route.SF[Math.min(app.route.N - 1, Math.round(r.s / 5))]].nom} · secteur ${q.i + 1}`}${r.cr ? ' · CREVAISON' : ''}`;
@@ -46,7 +51,7 @@ export function vueDirect(el, app) {
     if (lent && p.cause) return `${lent} : ${(CAUSES[p.cause] === 'danger' && nom) || CAUSES[p.cause]}`;
     return nom ? (g.libre && g.c ? `Contourne : ${nom}` : `Danger : ${nom}`) : '';
   }
-  function surImage(p) { if (!vit || !p) return; const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(Math.abs(p.v) * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
+  function surImage(p) { if (!vit || !p) return; gps.dessiner(p, tele.sujet); const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(Math.abs(p.v) * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
 
   function ajouterFil(e) {
     if (e.type === 'info') return; const txt = `${e.qui ? e.qui + (e.type === 'chat' ? ' : ' : ' ') : ''}${e.txt}`; fil.prepend(h('div', { class: e.type }, txt)); while (fil.children.length > 4) fil.lastChild.remove();

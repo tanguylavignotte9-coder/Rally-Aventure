@@ -117,7 +117,7 @@ test('même route sur toutes les machines : aucun calcul dépendant du moteur Ja
     assert.ok(!/Math\.(?!abs|ceil|floor|round|sign|sqrt|min|max|imul|PI\b)\w+|\*\*|=> *\w+\(\) *- *0?\.5/.test(code), `${f} : calcul différent d'un navigateur à l'autre`);
   }
   for (let x = -30; x < 30; x += 0.37) { assert.ok(Math.abs(E.sin(x) - Math.sin(x)) < 1e-14 && Math.abs(E.cos(x) - Math.cos(x)) < 1e-14); assert.ok(Math.abs(E.exp(x) / Math.exp(x) - 1) < 1e-13); if (x > 0) assert.ok(Math.abs(E.pow(x, 1.7) / x ** 1.7 - 1) < 1e-13); }
-  assert.equal(empreinte(racingLine(buildRoute(1, 100))), 1828034796); // à mettre à jour quand la génération du parcours change
+  assert.equal(empreinte(racingLine(buildRoute(1, 100))), 786053554); // à mettre à jour quand la génération du parcours change
 });
 
 test('wiki : aucun chiffre écrit à la main, tout le contenu du jeu y est, et il suit les règles', async () => {
@@ -182,4 +182,16 @@ test('risque et récompense : Maximum ne se tient pas toute la course, le repos 
 });
 test('voiture de travers : elle manœuvre et repart sans être replacée', () => {
   for (const [cap, d] of [[Math.PI, 1], [1.6, -3], [-2.2, 4]]) { const c = voiture(1, SETUP_DEFAUT); let mis = false; const R = rouler([c], (r) => { if (!mis && c.s > 600) { mis = true; c.placer(r, c.s, d); c.psi += cap; } return c.s > 1200; }, 400); assert.ok(c.s > 1200, `cap ${cap} : bloquée à ${c.s}`); assert.ok(!R.nbSecours); }
+});
+
+test('noms de lieux : uniques, et sans effet sur le tracé', async () => {
+  const L = await import('../shared/lieux.js'); for (const b of BIOMES) assert.ok(L.SITES[b.id]?.length, b.id);
+  for (let g = 1; g <= 12; g++) { const r = buildRoute(g, 300), noms = [r.depart, r.arrivee, ...r.bivouacs.map((b) => b.nom), ...r.secteurs.map((q) => q.nom)]; assert.ok(noms.every((n) => n && !/undefined/.test(n))); assert.equal(new Set(noms).size, noms.length, `graine ${g}`); }
+});
+test('classement en piste : écart réel avec la voiture de devant, sans compenser les départs', () => {
+  const r = new Race({ seed: 7, longueurKm: 200, onEvent() {}, onPhase() {} }), c = (id, s, tDepart, chrono, tFin = null, etat = 'course') => ({ id, s, tDepart, chrono, tFin, etat });
+  r.t = 1000; r.cars = [c(0, 2500, 100, [0, 400, 800]), c(1, 3000, 0, [0, 300, 600, 1000]), c(2, 0, 2000, [], null, 'attente')];
+  const p = r.piste(); assert.deepEqual([p.get(1).rang, p.get(0).rang, p.get(2).rang], [0, 1, 2]);
+  assert.equal(p.get(1).delta, 0); assert.ok(Math.abs(p.get(0).delta - 200) < 1e-9, `${p.get(0).delta}`); assert.equal(p.get(2).delta, null); // la voiture 1 est passée au km 2,5 à t = 800
+  const k = r.classement().find((x) => x.car.id === 0); assert.ok(Math.abs(k.d - 100) < 1e-9, `chrono ${k.d}`); // 900 s de course contre 800
 });

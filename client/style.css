@@ -84,7 +84,7 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 /* Direct */
 #vue-direct canvas.scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .hud{position:absolute;z-index:2}
-.tour{left:16px;top:14px;width:262px;max-height:calc(100% - 300px);overflow:auto;background:#0c1417e0;border-radius:6px}
+.tour{left:16px;top:14px;width:262px;max-height:calc(100% - 345px);overflow:auto;background:#0c1417e0;border-radius:6px}
 .tour .tete{display:flex;justify-content:space-between;background:var(--accent);color:#1a0a02;font-family:var(--titre);font-weight:700;padding:5px 10px;font-size:16px;position:sticky;top:0}
 .tour button{display:grid;grid-template-columns:22px 5px 1fr auto;gap:8px;align-items:center;width:100%;min-height:31px;padding:2px 10px 2px 6px;border:0;border-radius:0;background:none;text-align:left;font-size:14px}.tour button:hover{background:#ffffff14}.tour button[aria-pressed=true]{background:#ffffff26}.tour .rg{text-align:right;font-weight:700}.tour i{width:5px;height:19px;border-radius:2px}.tour .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tour .moi .nm{color:var(--or);font-weight:700}.tour .ec{font-size:13px;color:var(--encre2)}
 .synthe{left:16px;bottom:16px;display:flex;align-items:stretch;background:#0c1417e8;border-radius:6px;overflow:hidden;max-width:calc(100% - 400px)}
@@ -132,3 +132,25 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 
 /* Niveau de risque */
 .risque{font-weight:600}.risque.r0{color:var(--encre2)}.risque.r1{color:var(--encre)}.risque.r2{color:var(--or)}.risque.r3{color:var(--grave)}
+
+/* Préparer / Stratégie : parcours et plan ensemble */
+.entete{display:flex;gap:16px 28px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:22px}.entete h1{font-size:34px}.entete p{max-width:70ch}.entete>div:first-child{flex:1 1 320px}.entete .pages{flex:none}.entete .pages button{padding:7px 16px;white-space:nowrap}
+.styles{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:14px}.styles .choix{padding:9px 13px}.styles .choix p{margin:0}
+.frise{padding:12px;min-width:0}.frise svg{display:block;cursor:pointer;touch-action:pan-y}.legende{display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:8px}.legende span{white-space:nowrap}.legende i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.legende .trait{width:3px;height:12px;background:var(--or);vertical-align:-2px}.legende .seuil{height:0;width:14px;border-top:2px dotted var(--grave);border-radius:0;vertical-align:3px}
+.titre-etape{margin:20px 0 12px;flex-wrap:nowrap}.titre-etape h2{font-size:23px;flex:1;text-align:center}.titre-etape button{min-width:46px;padding:4px}
+.secteurs{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:10px}
+.secteur{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid transparent}.secteur p,.secteur ul{margin:0}.secteur ul{padding-left:18px}.secteur.vise{border-color:var(--or)}.secteur.ici{box-shadow:inset 0 3px var(--or)}.secteur.passe,.bivouac.passe{opacity:.5}
+.reglages{margin-top:auto;padding-top:10px;border-top:1px solid var(--trait);display:grid;gap:8px}.reglages select{padding:4px 6px;min-height:34px;font-size:13.5px}.reglages .discret{justify-self:start;padding:2px 0;min-height:30px;text-decoration:underline}
+.bivouac{margin:10px 0 26px;display:grid;gap:10px;background:var(--panneau2)}.bivouac p{margin:2px 0 0}
+.demande{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:center;margin-bottom:26px}.demande ul{margin:8px 0 0;padding-left:18px}
+.action{display:none}
+@media (max-width:1050px){.action{position:sticky;bottom:-60px;z-index:5;display:flex;gap:14px;align-items:center;justify-content:space-between;background:var(--panneau2);border-top:1px solid var(--trait);margin:16px -24px -60px;padding:10px 24px}.action b{font:700 21px/1 var(--titre);display:block}.action .fort{flex:none!important}}
+@media (max-width:760px){.action{bottom:-40px;margin:16px -12px -40px;padding:8px 12px}.entete h1{font-size:28px}.entete .pages{width:100%}.styles .choix p{display:none}.styles .choix{padding:9px;align-items:center}.styles .t{font-size:16px}.frise{padding:12px 8px}.titre-etape h2{font-size:19px}.secteur .allure button{width:40px;height:40px}}
+
+/* GPS et classement du direct */
+.tour .segment{border:0;border-radius:0;border-bottom:1px solid var(--trait)}.tour .segment button{display:block;text-align:center;font-size:13px;min-height:30px;padding:3px 6px;width:auto}.tour .segment button[aria-pressed=true]{background:#ffffff26;color:var(--encre)}.tour .segment button[aria-pressed=true]{box-shadow:inset 0 -2px var(--or)}
+.gps{right:16px;bottom:16px;width:230px;background:#0c1417e8;border-radius:8px;overflow:hidden}.avec-stand .gps{right:372px}.gps canvas{display:block;width:100%;height:210px}.gps>button{position:absolute;top:6px;right:6px;min-height:30px;padding:2px 10px;font-size:13px;background:#0e171ad9}
+.gps .infos{padding:6px 10px 9px;border-top:1px solid var(--trait)}.gps .suite{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13.5px;line-height:1.2}.gps .suite svg{flex:none;width:32px}
+.synthe{max-width:calc(100% - 280px)}.avec-stand .synthe{max-width:calc(100% - 636px)}.avec-stand .duel{left:16px;transform:none;bottom:126px}.avec-stand:not(.sans-synthe) .fil{bottom:174px}
+@media (min-width:761px) and (max-width:1330px){.avec-stand .synthe{max-width:calc(100% - 392px)}.avec-stand .gps{bottom:112px;width:200px}.avec-stand .gps canvas{height:170px}}
+@media (max-width:760px){.gps,.avec-stand .gps{right:8px;bottom:96px;width:132px}.gps canvas{height:120px}.gps .infos{padding:3px 6px 5px}.gps .suite{font-size:12px;min-height:30px;gap:4px}.gps .suite svg{width:24px}.gps .infos .petit{display:none}.synthe,.avec-stand .synthe{max-width:none}.avec-stand .duel{left:8px;bottom:96px;max-width:calc(100% - 156px)}.tour{width:182px}}

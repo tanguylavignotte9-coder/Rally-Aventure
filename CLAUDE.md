@@ -32,5 +32,9 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - Voiture de travers ou bloquée : `manoeuvrer` (marche avant et arrière au pas). `placer` n'est qu'un ultime secours, compté dans `R.nbSecours`.
 - Instantanés : 30 par seconde, 34 octets par voiture, avec position et cap exacts (`instantane`, `server/race.js`). `client/scene/tele.js` interpole en courbe avec un retard adapté au réseau (`horloge`, `etatA`) ; ne pas reconstruire la position depuis `s` et `d`, le tracé est une ligne brisée. La caméra de poursuite suit la direction de marche (`cap`), pas la caisse, pour que la glisse se voie.
 - Mesurer avec `tools/telemetrie.js` avant et après toute modification de conduite, et toujours vérifier aussi en peloton (`npm run sim`) : les pertes de contrôle y apparaissent, pas en solo.
-- Le compte est obligatoire avant tout écran (`portail` dans `client/main.js`). L'onglet Parcours est le premier.
+- Le compte est obligatoire avant tout écran (`portail` dans `client/main.js`). L'onglet Parcours est le premier : c'est la page de détail (carte, roadbook).
+- Préparer (avant) / Stratégie (pendant) = `client/ui/preparer.js` : parcours et plan lus ensemble. `frise.js` aligne terrain, météo, allure, risque et état prévu sur les mêmes kilomètres ; dessous, une étape à la fois avec ses réglages. `secteur.js` contient ce qui est partagé avec Parcours et le GPS (`gps.js`) : mêmes heures (`app.passage`), même météo, mêmes conseils partout.
+- Noms de lieux (`shared/lieux.js`) : du monde entier, jamais typés d'une seule région, tirés avec un hasard à part pour ne pas changer le tracé.
+- Classement : `classement()` au temps de course (départs compensés), `piste()` écart réel avec la voiture de devant.
+- `config.json` ne contient aucune règle du jeu : il est écrit au premier lancement et figerait l'ancienne valeur.
 - `npm test` ; `npm run sim` simule une course complète en accéléré ; `npm run equilibre` compare les allures.
