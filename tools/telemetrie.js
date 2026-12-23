@@ -21,7 +21,7 @@ for (let b = 0; b < n; b++) {
     tot.ecart += Math.abs(c.d - c.pD[Math.max(0, Math.min(c.pH - 1, i + 1 - c.pI))]);
     const sg = c.gaz > 0.25 ? 1 : c.frein > 0.15 ? -1 : 0; if (sg && sens && sg !== sens) tot.pompage++; if (sg) sens = sg;
     if (virage) {
-      tot.virage++; const lim = M.vLimite(c.f, c.e, c.allure(R), 1, route.RO[i], route.KV[i], route.SF[i], Math.max(Math.abs(route.KL?.[i] ?? route.K[i]), kl), c.c);
+      tot.virage++; const lim = M.vLimite(c.f, c.e, c.allure(R), 1, route.RB[i], route.KV[i], route.SF[i], Math.max(Math.abs(route.KL[i]), kl), c.c);
       if (v < 0.72 * lim) { tot.lent++; S.l++; } if (c.frein > 0.15 && c.glisse > 0.08) tot.freinVirage++;
       tot.lat += Math.abs(c.ay) / (M.adherence(c.f, c.e, route.SF[i], 1, c.c.hum) * M.G); tot.nlat++;
       ev ??= { s: c.s, b, g: 0, r: 9 }; ev.g = Math.max(ev.g, c.glisse); ev.r = Math.min(ev.r, v / lim); ev.v = v;

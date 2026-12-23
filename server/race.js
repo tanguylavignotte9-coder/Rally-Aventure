@@ -1,5 +1,5 @@
 // Déroulé d'une course : inscriptions, départs, simulation en temps réel, classement, événements.
-import { buildRoute, racingLine, LIGNE_DEPART } from '../shared/route.js';
+import { buildRoute, racingLine, STEP, LIGNE_DEPART } from '../shared/route.js';
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
@@ -116,18 +116,18 @@ export class Race {
     return null;
   }
 
-  /** Instantané binaire compact, 21 octets par voiture. */
+  /** Instantané binaire compact, 22 octets par voiture. */
   instantane() {
-    const n = this.cars.length, b = Buffer.alloc(10 + n * 21); let o = 0;
+    const n = this.cars.length, b = Buffer.alloc(10 + n * 22); let o = 0;
     b.writeUInt8(1, o); b.writeDoubleLE(this.t, o + 1); b.writeUInt8(n, o + 9); o = 10;
     const i8 = (v) => clamp(Math.round(v), -127, 127), u8 = (v) => clamp(Math.round(v), 0, 255), i16 = (v) => clamp(Math.round(v), -32767, 32767);
     for (const c of this.cars) {
-      let ec = c.psi - this.route.TH[c.i]; ec -= Math.round(ec / (2 * Math.PI)) * 2 * Math.PI;
+      const TH = this.route.TH; let ec = c.psi - TH[c.i] - (TH[c.i + 1] - TH[c.i]) * clamp(c.s / STEP - c.i, 0, 1); ec -= Math.round(ec / (2 * Math.PI)) * 2 * Math.PI;
       b.writeUInt8(c.id, o); b.writeUInt8(ETATS[c.etat], o + 1); b.writeUInt8((c.e.creve ? 1 : 0) | (c.cede > this.t ? 2 : 0) | (c.air > 0.08 ? 4 : 0), o + 2);
       b.writeUInt32LE(Math.round(c.s * 1000), o + 3); b.writeInt16LE(i16(c.d * 1000), o + 7); b.writeInt16LE(i16(ec * 10000), o + 9); b.writeUInt16LE(Math.round(Math.max(0, c.vx) * 100), o + 11);
       b.writeInt8(i8(c.delta * 100), o + 13); b.writeInt8(i8(c.comp * 100), o + 14); b.writeInt8(i8(c.ax * 8), o + 15); b.writeInt8(i8(c.ay * 8), o + 16);
-      b.writeUInt8(u8(c.gaz * 255), o + 17); b.writeUInt8(u8(c.frein * 255), o + 18); b.writeUInt8(u8(c.glisse * 200), o + 19); b.writeUInt8(u8(c.poussiere * 255), o + 20);
-      o += 21;
+      b.writeUInt8(u8(c.gaz * 255), o + 17); b.writeUInt8(u8(c.frein * 255), o + 18); b.writeUInt8(u8(c.glisse * 200), o + 19); b.writeUInt8(u8(c.poussiere * 255), o + 20); b.writeUInt8(c.etat === 'course' ? c.cause : 0, o + 21);
+      o += 22;
     }
     return b;
   }

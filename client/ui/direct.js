@@ -1,6 +1,6 @@
 // Vue en direct : habillage télévisé, classement, stand de l'équipe.
 import { h, ecart, duree, minutes, pc, heure } from '/util.js';
-import { SURFACES } from '/shared/route.js';
+import { SURFACES, dangerEn } from '/shared/route.js';
 import { PNEUS, fiche, CLES_OPTIONS } from '/shared/catalog.js';
 import { ORGANES } from '/shared/model.js';
 import { boutonsAllure } from './graphes.js';
@@ -28,16 +28,24 @@ export function vueDirect(el, app) {
     titre.textContent = app.meta.phase === 'fin' ? 'FINAL' : 'DIRECT';
     L.cl.forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.b.className = r.id === app.meta.monId ? 'moi' : ''; l.b.setAttribute('aria-pressed', suivi === r.id); l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.textContent = c.nom; l.ec.textContent = r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e); });
   }
-  let ped = null, vit = null, info = null, dernier = null;
+  let ped = null, vit = null, pq = null, tPq = 0, info = null, dernier = null;
   function dessinerSynthe() {
     const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
     const c = v(id), rg = L.cl.findIndex((r) => r.id === id), r = L.cl[rg], q = app.route.secteurs[Math.min(23, Math.floor(r.s / app.route.secteurs[0].s1))];
-    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), h('span', {}, `${c.pilote} / ${c.copilote}`), h('br'), info), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
+    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), h('span', {}, `${c.pilote} / ${c.copilote}`), h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
     info.textContent = `P${rg + 1} · km ${Math.round(r.s / 1000)} · ${r.et === 2 ? `${OPS[r.op]}, encore ${minutes(r.reste)}` : r.et === 3 ? 'Arrivé' : r.et === 0 ? `Départ dans ${minutes(c.tDepart - L.T)}` : `${SURFACES[app.route.SF[Math.min(app.route.N - 1, Math.round(r.s / 5))]].nom} · secteur ${q.i + 1}`}${r.cr ? ' · CREVAISON' : ''}`;
     const autre = L.cl.map((o) => ({ o, d: Math.abs(o.s - r.s) })).filter((o) => o.o.id !== id && o.o.et === 1 && r.et === 1 && o.d < 120).sort((a, b) => a.d - b.d)[0];
     duel.hidden = !autre; if (autre) { const [a, b] = autre.o.s > r.s ? [autre.o, r] : [r, autre.o]; duel.replaceChildren(`Duel : ${v(a.id).nom} – ${v(b.id).nom} · `, h('b', {}, `${Math.round(autre.d)} m`)); }
   }
-  function surImage(p) { if (!vit || !p) return; vit.textContent = Math.round(p.v * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
+  /** Une phrase qui explique la conduite : ce qui fait lever le pied, ou le danger qui arrive. */
+  function pourquoi(p) {
+    if (p.etat !== 1) return ''; const R = app.route; let g = null; for (let i = p.i, z = Math.min(R.N - 1, p.i + 64); i < z && !g; i++) g = dangerEn(R, i);
+    const m = g ? Math.max(0, Math.round((g.s - p.s) / 10) * 10) : 0, nom = g && `${g.type.toLowerCase()}${g.c ? (g.c > 0 ? ' à droite' : ' à gauche') : ''}${m ? `, ${m} m` : ''}`;
+    const lent = p.frein > 0.08 ? 'Freine' : p.gaz < 0.25 && p.v > 4 ? 'Lève le pied' : '';
+    if (lent && p.cause) return `${lent} : ${['', 'virage', nom || 'danger', 'chemin cassant', 'bosse, la voiture décollerait', 'voiture devant', 'mauvaise visibilité', 'arrêt prévu'][p.cause]}`;
+    return nom ? (g.libre && g.c ? `Contourne : ${nom}` : `Danger : ${nom}`) : '';
+  }
+  function surImage(p) { if (!vit || !p) return; const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(p.v * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
 
   function ajouterFil(e) {
     if (e.type === 'info') return; const txt = `${e.qui ? e.qui + (e.type === 'chat' ? ' : ' : ' ') : ''}${e.txt}`; fil.prepend(h('div', { class: e.type }, txt)); while (fil.children.length > 4) fil.lastChild.remove();

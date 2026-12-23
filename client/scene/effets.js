@@ -17,6 +17,25 @@ export class Poussiere {
   }
   vider() { this.vie.fill(0); }
 }
+/** Traces de pneus au sol : discrètes en ligne, marquées en glisse. Anneau de segments, relatif à une base qui suit la caméra. */
+export class Traces {
+  constructor(scene, n) {
+    this.n = n; this.k = 0; this.b = null; const g = new T.BufferGeometry(), I = new Uint16Array(n * 6); for (let i = 0; i < n; i++) I.set([0, 1, 2, 1, 3, 2].map((q) => q + i * 4), i * 6);
+    this.P = new T.BufferAttribute(new Float32Array(n * 12), 3); this.C = new T.BufferAttribute(new Float32Array(n * 16), 4); g.setAttribute('position', this.P); g.setAttribute('color', this.C); g.setIndex(new T.BufferAttribute(I, 1));
+    this.m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })); this.m.frustumCulled = false; this.m.renderOrder = 2; scene.add(this.m);
+  }
+  rouler(v, q, surf, hum, haut, O) {
+    if (!this.b || Math.hypot(O.x - this.b.x, O.z - this.b.z) > 1500) { this.b = { ...O }; this.P.array.fill(0); this.P.needsUpdate = true; }
+    const t = (v.tr ??= { s: -1, r: [null, null] }); if (Math.abs(q.s - t.s) < 0.7) return; const saut = q.s < t.s || q.s - t.s > 8; t.s = q.s;
+    const fx = Math.cos(q.psi), fz = Math.sin(q.psi), dir = q.psi - q.ec, gl = Math.min(1, Math.max(0, q.glisse - 0.07) * 4), a = surf === 5 ? 0.55 * gl * (1 - hum) + (q.frein > 0.7 ? 0.12 : 0) : Math.min(0.36, 0.08 + 0.24 * gl + 0.05 * hum), l = 0.11 + (surf === 5 ? 0 : 0.1 * gl);
+    for (const k of [0, 1]) {
+      const c = k ? 0.78 : -0.78, x = q.x - fx * 1.3 - fz * c, z = q.z - fz * 1.3 + fx * c, dx = x - q.x, dz = z - q.z, ds = dx * Math.cos(dir) + dz * Math.sin(dir), dd = -dx * Math.sin(dir) + dz * Math.cos(dir), y = haut(q.s + ds, q.d + dd) + q.sols[2 + k] + (q.y - haut(q.s, q.d)) + 0.02, nx = -Math.sin(dir) * l, nz = Math.cos(dir) * l;
+      const n = [x - nx - this.b.x, y - this.b.y, z - nz - this.b.z, x + nx - this.b.x, y - this.b.y, z + nz - this.b.z, a], p = t.r[k]; t.r[k] = n; if (!p || saut || p.b !== this.b) { n.b = this.b; continue; } n.b = this.b; if (a < 0.02 && p[6] < 0.02) continue;
+      const i = this.k; this.k = (this.k + 1) % this.n; this.P.array.set([...p.slice(0, 6), ...n.slice(0, 6)], i * 12); const e = surf === 5 ? 0.012 : 0.05; for (let j = 0; j < 4; j++) this.C.array.set([e * 1.3, e, e * 0.7, j < 2 ? p[6] : a], i * 16 + j * 4); this.sale = true;
+    }
+  }
+  maj(O) { if (!this.b) return; this.m.position.set(this.b.x - O.x, this.b.y - O.y, this.b.z - O.z); if (this.sale) { this.P.needsUpdate = this.C.needsUpdate = true; this.sale = false; } }
+}
 export class Pluie {
   constructor(scene) { const n = 1500, P = new Float32Array(n * 6); this.b = Array.from({ length: n }, () => [Math.random() * 50 - 25, Math.random() * 22, Math.random() * 50 - 25]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); this.m = new T.LineSegments(g, new T.LineBasicMaterial({ color: '#b9c8d2', transparent: true, opacity: 0.32, depthWrite: false })); this.m.frustumCulled = false; scene.add(this.m); this.t = 0; }
   maj(dt, cam, force) { this.m.visible = force > 0.05; if (!this.m.visible) return; this.t += dt * 17; const a = this.m.geometry.attributes.position, n = Math.floor(this.b.length * force); this.m.geometry.setDrawRange(0, n * 2); for (let i = 0; i < n; i++) { const [x, y, z] = this.b[i], X = cam.x + ((((x - cam.x) % 50) + 75) % 50) - 25, Z = cam.z + ((((z - cam.z) % 50) + 75) % 50) - 25, Y = cam.y - 9 + ((((y - this.t) % 22) + 22) % 22); a.setXYZ(i * 2, X, Y, Z); a.setXYZ(i * 2 + 1, X + 0.06, Y + 0.6, Z); } a.needsUpdate = true; }

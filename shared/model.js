@@ -5,6 +5,16 @@ import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
 
 export const G = 9.81;
+
+/**
+ * Pneus : force latérale en fonction de l'angle de dérive, forme sin(C·atan(B·alpha)), par surface.
+ * Sur sol dur, la courbe monte vite puis retombe : la voiture est précise. Sur sol meuble, le pneu doit creuser pour trouver
+ * son appui : la force monte lentement et ne retombe pas. La voiture tourne donc en glisse, et reste contrôlable.
+ */
+export const DERIVE = [{ B: 5.8, C: 1.12 }, { B: 6.4, C: 1.12 }, { B: 11.5, C: 1.25 }, { B: 6.8, C: 1.14 }, { B: 9, C: 1.2 }, { B: 15, C: 1.38 }]; // sable, gravier, roche, terre, dur, goudron
+export const courbePneu = (si, hum, a) => { const P = DERIVE[si]; return Math.sin(P.C * Math.atan(P.B * (si === 3 || si === 4 ? 1 - 0.25 * hum : 1) * a)); };
+/** Angle de dérive nécessaire pour utiliser la part q de l'adhérence. */
+export const deriveePour = (si, hum, q) => { const P = DERIVE[si]; return Math.tan(Math.asin(Math.min(q, 0.96)) / P.C) / (P.B * (si === 3 || si === 4 ? 1 - 0.25 * hum : 1)); };
 export const ALLURES = [
   { nom: 'Prudent', court: 'Prudent', grip: 0.62, gaz: 0.72, casse: 0.8, crete: 0.75, effort: 0.8, desc: 'Préserve tout. Pour une voiture blessée ou un pilote épuisé.' },
   { nom: 'Économe', court: 'Éco', grip: 0.7, gaz: 0.82, casse: 0.9, crete: 0.85, effort: 0.9, desc: 'Moins d’essence et d’usure, peu de temps perdu.' },
@@ -49,7 +59,7 @@ export function roulement(e, si, pr, hum, ro) {
 export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.4 * e.dmg.moteur ** 2) * (1 - 0.18 * e.dmg.transmission);
 
 /** Vitesse de confort sur chemin cassant (m/s). */
-export const vConfort = (f, e, ro) => (64 * f.travel * (1 - 0.35 * e.dmg.suspension)) / (0.55 + 3.1 * ro);
+export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.35 * e.dmg.suspension)) / (0.55 + 3.1 * ro);
 
 /** Niveau de pilotage effectif, réduit par la fatigue. */
 export const talent = (f, e) => f.vit * (1 - 0.1 * e.fatigue * e.fatigue);

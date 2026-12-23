@@ -20,6 +20,10 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - `server/` : HTTP + WebSocket, déroulé de la course. Le serveur fait autorité.
 - `client/` : Three.js sans étape de build.
 - `client/scene/` : `formes.js` (géométrie, végétation), `ouvrages.js` (bâtiments, animaux, lieux de vie par biome), `monde.js` (terrain, route, pose du décor), `voitures.js`, `tele.js` (caméras). Le décor reste toujours hors de la chaussée (`Monde.libre`) et n'influe pas sur la physique.
-- Pilote IA (`shared/car.js`) : `essai` prévoit trajectoire et vitesse, `raccord` repart de la trajectoire prévue et non de la position réelle (sinon la moindre dérive fait freiner en plein virage), `piloter` corrige au volant. Mesurer avec `tools/telemetrie.js` avant et après toute modification.
+- Trajectoire idéale (`racingLine`, `shared/route.js`) : courbure minimale sous contrainte de largeur (ADMM), donc extérieur, corde, extérieur. Elle contourne les dangers qui ont un passage (`libre`).
+- Pneus (`DERIVE`, `courbePneu`, `shared/model.js`) : une courbe par surface. Sol meuble progressif, la voiture tourne en glisse (10 à 15°) ; sol dur précis. Ne pas les raidir : c'est ce qui rendait la voiture rigide.
+- Dangers : `reliefDanger` sert à la fois aux suspensions et au dessin (`Monde.obstacle`). Tout ce qui fait ralentir doit se voir. `cause` (octet 21 de l'instantané) explique le ralentissement à l'écran.
+- Pilote IA (`shared/car.js`) : `essai` prévoit trajectoire et vitesse, `raccord` repart de la trajectoire prévue et non de la position réelle, et sa longueur dépend de l'adhérence (un changement de file trop court met en tête-à-queue). `piloter` vise la courbure prévue plus un rappel vers la ligne, avec la dérive normale du sol en référence.
+- Mesurer avec `tools/telemetrie.js` avant et après toute modification de conduite, et toujours vérifier aussi en peloton (`npm run sim`) : les pertes de contrôle y apparaissent, pas en solo.
 - Le compte est obligatoire avant tout écran (`portail` dans `client/main.js`). L'onglet Parcours est le premier.
 - `npm test` ; `npm run sim` simule une course complète en accéléré.

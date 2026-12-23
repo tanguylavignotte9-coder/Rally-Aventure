@@ -5,11 +5,11 @@ import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 export const STEP = 5; // m entre deux points du tracé
 export const LIGNE_DEPART = 200; // les voitures attendent en file derrière cette ligne
 export const SURFACES = [
-  { id: 'sable', nom: 'Sable', mu: 0.56, crr: 0.085, wet: { mu: 1.04, crr: 0.8 }, dust: 0.7, wear: 0.55, punct: 0.12, color: '#d9a65c' },
-  { id: 'gravier', nom: 'Gravier', mu: 0.62, crr: 0.03, wet: { mu: 0.88, crr: 1.15 }, dust: 1, wear: 1, punct: 0.6, color: '#a98f6d' },
-  { id: 'roche', nom: 'Roche', mu: 0.74, crr: 0.034, wet: { mu: 0.74, crr: 1 }, dust: 0.35, wear: 1.75, punct: 1.8, color: '#8b6f5e' },
-  { id: 'terre', nom: 'Terre', mu: 0.68, crr: 0.028, wet: { mu: 0.58, crr: 2.6 }, dust: 0.9, wear: 0.85, punct: 0.35, color: '#a5603a' },
-  { id: 'dur', nom: 'Terre dure', mu: 0.8, crr: 0.018, wet: { mu: 0.52, crr: 2.4 }, dust: 0.55, wear: 0.95, punct: 0.2, color: '#d8cbb0' },
+  { id: 'sable', nom: 'Sable', mu: 0.53, crr: 0.085, wet: { mu: 1.04, crr: 0.8 }, dust: 0.7, wear: 0.55, punct: 0.12, color: '#d9a65c' },
+  { id: 'gravier', nom: 'Gravier', mu: 0.57, crr: 0.03, wet: { mu: 0.88, crr: 1.15 }, dust: 1, wear: 1, punct: 0.6, color: '#a98f6d' },
+  { id: 'roche', nom: 'Roche', mu: 0.7, crr: 0.034, wet: { mu: 0.74, crr: 1 }, dust: 0.35, wear: 1.75, punct: 1.8, color: '#8b6f5e' },
+  { id: 'terre', nom: 'Terre', mu: 0.62, crr: 0.028, wet: { mu: 0.64, crr: 2.6 }, dust: 0.9, wear: 0.85, punct: 0.35, color: '#a5603a' },
+  { id: 'dur', nom: 'Terre dure', mu: 0.76, crr: 0.018, wet: { mu: 0.55, crr: 2.4 }, dust: 0.55, wear: 0.95, punct: 0.2, color: '#d8cbb0' },
   { id: 'goudron', nom: 'Goudron', mu: 0.95, crr: 0.013, wet: { mu: 0.74, crr: 1 }, dust: 0.04, wear: 1.25, punct: 0.08, color: '#5c5a58' },
 ];
 const [SABLE, GRAVIER, ROCHE, TERRE, DUR, GOUDRON] = [0, 1, 2, 3, 4, 5];
@@ -119,15 +119,18 @@ export function buildRoute(seed, longueurKm = 1650) {
   }
   for (const [a, b] of calmes) for (let i = Math.max(0, Math.ceil(a / STEP)); i < Math.min(N, b / STEP); i++) { RO[i] = Math.min(RO[i], 0.15); if (SF[i] !== DUR) SF[i] = GRAVIER; HW[i] = Math.max(HW[i], 5.5); }
 
-  // Dangers ponctuels
-  const dangers = [];
-  const TYPES = { 0: ['Langue de sable', 'Bosse', 'Ornières'], 1: ['Ornières', 'Saignée', 'Gué'], 2: ['Marche rocheuse', 'Cailloux', 'Saignée'], 3: ['Éboulis', 'Saignée', 'Pont étroit'], 4: ['Gué', 'Marche', 'Galets'], 5: ['Nids-de-poule', 'Bord affaissé'], 6: ['Ornières', 'Gué', 'Saignée'], 7: ['Racines', 'Ornières', 'Gué'], 8: ['Nids-de-poule', 'Ralentisseur', 'Passage à gué'] };
+  // Dangers ponctuels. Certains barrent tout le chemin, d'autres n'en occupent qu'un côté : la trajectoire les contourne.
+  const dangers = [], DG = new Uint16Array(N), RB = RO.slice();
   for (let d = 1500; d < total - 1500; d += R.range(700, 5200)) {
     if (calmes.some(([a, b]) => d > a - 60 && d < b + 60)) continue;
-    const i = Math.round(d / STEP), niveau = R() < 0.18 ? 3 : R() < 0.5 ? 2 : 1, n = 2 + Math.floor(R() * 5);
-    const type = R.pick(TYPES[BI[i]]);
-    dangers.push({ s: i * STEP, len: n * STEP, niveau, type });
-    for (let j = i; j < i + n; j++) RO[j] = Math.max(RO[j], 0.45 + 0.3 * niveau);
+    const i = Math.round(d / STEP), niveau = R() < 0.18 ? 3 : R() < 0.5 ? 2 : 1, type = R.pick(DANGERS[BI[i]]), F = FORMES[type], n = Math.round(R.range(F.n[0], F.n[1]));
+    const g = { s: i * STEP, len: n * STEP, niveau, type, forme: F.f, k: dangers.length };
+    if (F.cote) {
+      const c = R() < 0.5 ? -1 : 1, hw = Math.min(...HW.subarray(i, i + n + 1)), w = Math.min(hw * R.range(0.75, 1.1), 2 * hw - 3.3);
+      g.c = c * (hw - w / 2); g.w = w; g.libre = c > 0 ? [-hw + 1.3, hw - w - 1.15] : [-hw + w + 1.15, hw - 1.3];
+    } else if (F.f === 'pont') g.libre = [-0.7, 0.7];
+    dangers.push(g);
+    for (let j = i; j < i + n; j++) { DG[j] = dangers.length; if (!g.libre) RO[j] = Math.max(RO[j], durete(g)); }
   }
   // Bifurcations où le copilote peut se tromper de chemin
   const nav = [];
@@ -154,9 +157,38 @@ export function buildRoute(seed, longueurKm = 1650) {
   for (let i = 1; i < N - 1; i++) Y[i] = (Y[i - 1] + Y[i] * 2 + Y[i + 1]) / 4;
   const GR = new Float32Array(N), KV = new Float32Array(N);
   for (let i = 1; i < N - 1; i++) { GR[i] = (Y[i + 1] - Y[i - 1]) / (2 * STEP); KV[i] = (Y[i + 1] - 2 * Y[i] + Y[i - 1]) / (STEP * STEP); }
-  Object.assign(route, { HW, RO, SF, BI, Y, GR, KV, dangers, nav });
+  Object.assign(route, { HW, RO, RB, DG, SF, BI, Y, GR, KV, dangers, nav });
   resumeSecteurs(route);
   return route;
+}
+
+const DANGERS = [['Langue de sable', 'Bosse', 'Ornières'], ['Ornières', 'Saignée', 'Gué'], ['Marche rocheuse', 'Cailloux', 'Saignée'], ['Éboulis', 'Saignée', 'Pont étroit'], ['Gué', 'Marche', 'Galets'], ['Nids-de-poule', 'Bord affaissé'], ['Ornières', 'Gué', 'Saignée'], ['Racines', 'Ornières', 'Gué'], ['Nids-de-poule', 'Ralentisseur', 'Passage à gué']];
+const FORMES = {
+  'Langue de sable': { f: 'sable', n: [3, 6] }, Bosse: { f: 'bosse', n: [2, 2] }, Ralentisseur: { f: 'bosse', n: [1, 1] }, Saignée: { f: 'saignee', n: [1, 1] }, Marche: { f: 'marche', n: [2, 2] }, 'Marche rocheuse': { f: 'marche', n: [2, 3] },
+  Racines: { f: 'racines', n: [2, 4] }, Gué: { f: 'gue', n: [2, 5] }, 'Passage à gué': { f: 'gue', n: [2, 4] }, 'Pont étroit': { f: 'pont', n: [3, 5] },
+  Ornières: { f: 'ornieres', n: [5, 12], cote: 1 }, 'Nids-de-poule': { f: 'nids', n: [3, 8], cote: 1 }, 'Bord affaissé': { f: 'affaisse', n: [3, 7], cote: 1 }, Éboulis: { f: 'pierres', n: [3, 6], cote: 1 }, Cailloux: { f: 'pierres', n: [3, 7], cote: 1 }, Galets: { f: 'pierres', n: [3, 7], cote: 1 },
+};
+const durete = (g) => (g.forme === 'pont' ? 0 : g.forme === 'gue' ? 0.45 + 0.2 * g.niveau : 0.45 + 0.3 * g.niveau);
+/** Danger présent au point i du tracé, ou null. */
+export const dangerEn = (route, i) => (route.DG[i] ? route.dangers[route.DG[i] - 1] : null);
+/** Dureté du chemin au point i, à l'écart d de l'axe : un danger d'un seul côté ne gêne que ceux qui roulent dedans. */
+export function rugosite(route, i, d) {
+  const g = dangerEn(route, i); if (!g) return route.RB[i];
+  return g.libre && !(g.w && Math.abs(d - g.c) < g.w / 2 + 0.75) ? route.RB[i] : Math.max(route.RB[i], durete(g));
+}
+/** Relief des dangers, en mètres au-dessus de la chaussée. Le même calcul sert aux suspensions et au dessin : ce qui secoue se voit. */
+export function reliefDanger(g, u, d) {
+  if (!g || u < 0 || u > g.len || g.forme === 'pont' || g.forme === 'gue') return 0;
+  const A = 0.05 + 0.035 * g.niveau, b = Math.min(1, u / 1.2, (g.len - u) / 1.2), m = g.len / 2, G = (x, w) => Math.exp(-((x / w) ** 2));
+  if (g.w) { const e = (g.w / 2 - Math.abs(d - g.c)) / 0.5; if (e <= 0) return 0; const f = b * Math.min(1, e), n = 0.5 + 0.5 * noise2(u / 0.9, d / 0.9, g.k + 7);
+    if (g.forme === 'ornieres') return f * A * (0.5 - 0.5 * Math.cos((2 * Math.PI * (d - g.c)) / 1.75) + 0.35 * n);
+    if (g.forme === 'nids') { const x = noise2((0.8 * u + 0.6 * d) / 1.7, (0.8 * d - 0.6 * u) / 1.5, g.k + 9); return f * A * (1.1 * smooth(-0.35, 0.05, x) * (1 - 0.6 * smooth(0.05, 0.6, x)) + 0.15 * n); }
+    return f * A * (g.forme === 'affaisse' ? 0.3 + 0.8 * n * n : 0.9 * n * n); }
+  if (g.forme === 'saignee') { const q = u - m - 0.12 * d; return 1.25 * A * b * (G(q - 1.05, 0.55) + G(q + 1.05, 0.55)); }
+  if (g.forme === 'bosse') return 1.5 * A * b * G(u - m, g.type === 'Ralentisseur' ? 0.8 : 1.7);
+  if (g.forme === 'marche') return 1.3 * A * smooth(m - 0.9, m - 0.35, u) * (1 - smooth(m, g.len, u));
+  if (g.forme === 'racines') return A * b * Math.max(0, Math.sin(u * 1.7 + d * 0.55 + 1.2 * noise1(d / 2 + g.k, 5))) ** 3;
+  return 0.9 * A * b * (0.75 + 0.25 * noise2(u / 3, d / 2, g.k + 3)); // langue de sable
 }
 
 const maxG = (b) => (b === 3 ? 0.165 : 0.14);
@@ -196,26 +228,36 @@ export function baseHeight(route, x, z) {
 
 export function surfaceEn(route, i) { return SURFACES[route.SF[i]]; }
 
-/** Trajectoire idéale (courbure minimale dans la largeur disponible). Calcul différé. */
+/**
+ * Trajectoire idéale : la moins courbée possible dans la largeur du chemin, donc extérieur, corde, extérieur.
+ * On minimise la somme des carrés de la courbure (K + D'' + K²D), D étant l'écart à l'axe, borné par les bords et par les
+ * dangers contournables. Problème quadratique à bornes, résolu par ADMM : une seule factorisation, puis des balayages linéaires.
+ */
 export function racingLine(route) {
   if (route.LINE) return route;
-  const { X, Z, TH, HW, K, N } = route;
-  const D = new Float32Array(N), nx = new Float64Array(N), nz = new Float64Array(N);
-  for (let i = 0; i < N; i++) { nx[i] = -Math.sin(TH[i]); nz[i] = Math.cos(TH[i]); }
-  for (const st of [12, 6, 3, 2, 1]) for (let it = 0; it < 9; it++) {
-    const back = it & 1;
-    for (let q = st; q < N - st; q++) {
-      const i = back ? N - 1 - q : q, a = i - st, b = i + st;
-      const mx = (X[a] - X[i] + nx[a] * D[a] + X[b] - X[i] + nx[b] * D[b]) / 2;
-      const mz = (Z[a] - Z[i] + nz[a] * D[a] + Z[b] - Z[i] + nz[b] * D[b]) / 2;
-      const lim = Math.max(0.3, HW[i] - 1.35), t = mx * nx[i] + mz * nz[i];
-      D[i] = t > lim ? lim : t < -lim ? -lim : t;
-    }
+  const { K, HW, SF, N, dangers } = route, h2 = STEP * STEP, lo = new Float64Array(N), hi = new Float64Array(N);
+  for (let i = 0; i < N; i++) { hi[i] = Math.max(0.3, HW[i] - (SF[i] === GOUDRON ? 1.3 : 1.5)); lo[i] = -hi[i]; } // sur sol meuble, la voiture en glisse prend plus de place
+  for (const g of dangers) if (g.libre) for (let i = Math.round(g.s / STEP) - 1, z = Math.round((g.s + g.len) / STEP) + 1; i <= z; i++) { lo[i] = Math.max(lo[i], g.libre[0]); hi[i] = Math.min(hi[i], g.libre[1]); if (lo[i] > hi[i]) lo[i] = hi[i] = (lo[i] + hi[i]) / 2; }
+  // H = AᵀA + (eps + rho) I, à cinq diagonales ; A = différences secondes + K²
+  const rho = 0.004, eps = 2e-6, c = new Float64Array(N), g = new Float64Array(N), d0 = new Float64Array(N), l1 = new Float64Array(N), l2 = new Float64Array(N);
+  for (let i = 0; i < N; i++) c[i] = -2 + K[i] * K[i] * h2;
+  for (let i = 1; i < N - 1; i++) { const k = K[i] * h2; g[i - 1] -= k; g[i] -= k * c[i]; g[i + 1] -= k; }
+  for (let i = 0; i < N; i++) {
+    const m = (k) => k > 0 && k < N - 1; // ligne k de A présente
+    let a = eps + rho + (m(i) ? c[i] * c[i] : 0) + (m(i - 1) ? 1 : 0) + (m(i + 1) ? 1 : 0), b = i > 0 ? (m(i) ? c[i] : 0) + (m(i - 1) ? c[i - 1] : 0) : 0, e = i > 1 && m(i - 1) ? 1 : 0;
+    const L2 = i > 1 ? e / d0[i - 2] : 0, L1 = i > 0 ? (b - (i > 1 ? L2 * d0[i - 2] * l1[i - 1] : 0)) / d0[i - 1] : 0;
+    l2[i] = L2; l1[i] = L1; d0[i] = a - (i > 0 ? L1 * L1 * d0[i - 1] : 0) - (i > 1 ? L2 * L2 * d0[i - 2] : 0);
   }
-  const T = Float32Array.from(D);
-  for (let i = 2; i < N - 2; i++) D[i] = (T[i - 2] + 2 * T[i - 1] + 3 * T[i] + 2 * T[i + 1] + T[i + 2]) / 9;
-  const KL = new Float32Array(N);
-  for (let i = 1; i < N - 1; i++) KL[i] = K[i] / (1 - K[i] * D[i]) + (D[i + 1] - 2 * D[i] + D[i - 1]) / (STEP * STEP);
+  const x = new Float64Array(N), z = new Float64Array(N), u = new Float64Array(N);
+  for (let it = 0; it < 90; it++) {
+    for (let i = 0; i < N; i++) x[i] = g[i] + rho * (z[i] - u[i]) - (i > 0 ? l1[i] * x[i - 1] : 0) - (i > 1 ? l2[i] * x[i - 2] : 0);
+    for (let i = 0; i < N; i++) x[i] /= d0[i];
+    for (let i = N - 2; i >= 0; i--) x[i] -= l1[i + 1] * x[i + 1] + (i + 2 < N ? l2[i + 2] * x[i + 2] : 0);
+    for (let i = 0; i < N; i++) { const y = 1.6 * x[i] - 0.6 * z[i] + u[i]; z[i] = y < lo[i] ? lo[i] : y > hi[i] ? hi[i] : y; u[i] = y - z[i]; }
+  }
+  const D = new Float32Array(N), KL = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1); D[i] = clamp((x[a] + 2 * x[i] + x[b]) / 4, lo[i] - 0.15, hi[i] + 0.15); }
+  for (let i = 1; i < N - 1; i++) KL[i] = K[i] / (1 - K[i] * D[i]) + (D[i + 1] - 2 * D[i] + D[i - 1]) / h2;
   route.LINE = D; route.KL = KL;
   return route;
 }

@@ -2,8 +2,8 @@
 import * as T from 'three';
 import { Monde } from './monde.js';
 import { Voiture3D } from './voitures.js';
-import { Poussiere, Pluie, Son } from './effets.js';
-import { STEP } from '/shared/route.js';
+import { Poussiere, Pluie, Son, Traces } from './effets.js';
+import { STEP, reliefDanger, dangerEn } from '/shared/route.js';
 import { noise1, clamp, lerp } from '/shared/rng.js';
 import { meteo } from '/shared/weather.js';
 
@@ -23,7 +23,7 @@ export class Tele {
     const t = new T.CanvasTexture(c); t.mapping = T.EquirectangularReflectionMapping; t.colorSpace = T.SRGBColorSpace; const P = new T.PMREMGenerator(this.r), e = P.fromEquirectangular(t).texture; t.dispose(); P.dispose(); return e;
   }
   nouvelle() {
-    this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
+    this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.traces = new Traces(this.scene, this.q.mobile ? 1200 : 5000); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
     this.phare = new T.SpotLight('#fff3d6', 0, 170, 0.52, 0.85, 0.55); this.scene.add(this.phare, this.phare.target);
   }
   demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
@@ -40,16 +40,18 @@ export class Tele {
   // ---- Positions reçues du serveur ----
   recevoir(b) {
     const v = new DataView(b); if (v.getUint8(0) !== 1) return; const S = { T: v.getFloat64(1, true), re: performance.now(), c: new Map() }, n = v.getUint8(9);
-    for (let i = 0, o = 10; i < n; i++, o += 21) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, d: v.getInt16(o + 7, true) / 1000, ec: v.getInt16(o + 9, true) / 10000, v: v.getUint16(o + 11, true) / 100, volant: v.getInt8(o + 13) / 100, comp: v.getInt8(o + 14) / 100, ax: v.getInt8(o + 15) / 8, ay: v.getInt8(o + 16) / 8, gaz: v.getUint8(o + 17) / 255, frein: v.getUint8(o + 18) / 255, glisse: v.getUint8(o + 19) / 200, pou: v.getUint8(o + 20) / 255 });
+    for (let i = 0, o = 10; i < n; i++, o += 22) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, d: v.getInt16(o + 7, true) / 1000, ec: v.getInt16(o + 9, true) / 10000, v: v.getUint16(o + 11, true) / 100, volant: v.getInt8(o + 13) / 100, comp: v.getInt8(o + 14) / 100, ax: v.getInt8(o + 15) / 8, ay: v.getInt8(o + 16) / 8, gaz: v.getUint8(o + 17) / 255, frein: v.getUint8(o + 18) / 255, glisse: v.getUint8(o + 19) / 200, pou: v.getUint8(o + 20) / 255, cause: v.getUint8(o + 21) });
     const d = this.snaps.at(-1); if (d && S.T <= d.T) return; this.snaps.push(S); if (this.snaps.length > 12) this.snaps.shift();
   }
   etatA(id, t) {
-    const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null; const u = A === B ? 1 : clamp((t - A.T) / (B.T - A.T), 0, 1.6), o = { etat: b.etat, fl: b.fl };
+    const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null; const u = A === B ? 1 : clamp((t - A.T) / (B.T - A.T), 0, 1.6), o = { etat: b.etat, fl: b.fl, cause: b.cause };
     for (const k of ['s', 'd', 'ec', 'v', 'volant', 'comp', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou']) o[k] = a[k] + (b[k] - a[k]) * u; return this.poser(o);
   }
   poser(o) {
     const R = this.app.route, i = clamp(Math.floor(o.s / STEP), 0, R.N - 2), u = o.s / STEP - i, th = R.TH[i] + (R.TH[i + 1] - R.TH[i]) * u; o.i = i; o.x = R.X[i] + (R.X[i + 1] - R.X[i]) * u - Math.sin(th) * o.d; o.z = R.Z[i] + (R.Z[i + 1] - R.Z[i]) * u + Math.cos(th) * o.d; o.y = R.Y[i] + (R.Y[i + 1] - R.Y[i]) * u; o.th = th; o.psi = th + o.ec;
-    const bord = Math.abs(o.d) - R.HW[i]; if (bord > 0 && !this.monde.aire(i)) o.y += 0.1 * Math.min(1, bord); o.pente = R.GR[i] + (R.GR[i + 1] - R.GR[i]) * u; return o;
+    const bord = Math.abs(o.d) - R.HW[i]; if (bord > 0 && !this.monde.aire(i)) o.y += 0.1 * Math.min(1, bord); o.pente = R.GR[i] + (R.GR[i + 1] - R.GR[i]) * u;
+    // Chaque roue suit le relief du danger qu'elle traverse ; la caisse suit la moyenne
+    const r = [[1.3, -0.8], [1.3, 0.8], [-1.3, -0.8], [-1.3, 0.8]].map(([a, c]) => { const s = o.s + a, g = dangerEn(R, clamp(Math.floor(s / STEP), 0, R.N - 1)); return g ? reliefDanger(g, s - g.s, o.d + c) : 0; }), m = (r[0] + r[1] + r[2] + r[3]) / 4; o.y += m; o.sols = r.map((h) => h - m); return o;
   }
 
   // ---- Réalisation ----
@@ -91,15 +93,17 @@ export class Tele {
     const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; M.maj(O.x, O.y, O.z, p.i, this.coupe); const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route.seed, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = 0; met.humide = 0; met.nuages *= 0.5; met.nuit = 0; } M.lumiere(met, dt);
     if (L) for (const [id, q] of L) {
       let v = this.voitures.get(id); const loin = Math.abs(q.s - p.s); if (loin > 1500) { if (v) v.g.visible = false; continue; } if (!v) { v = new Voiture3D(app.meta.cars[id], this.q); this.voitures.set(id, v); this.scene.add(v.g); } v.g.visible = true;
-      q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); q.roulis = clamp(q.ay * 0.011, -0.12, 0.12) + 0.012 * noise1(q.s / 4, 3); q.tangage = clamp(q.ax * 0.008, -0.07, 0.06) + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RO[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
+      q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); q.roulis = clamp(q.ay * 0.016, -0.13, 0.13) + 0.012 * noise1(q.s / 4, 3); q.tangage = clamp(q.ax * 0.012, -0.085, 0.07) + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RB[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + q.sols[k] + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
       v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position); const lav = app.route.bivouacs.reduce((m, b) => (b.s < q.s ? b.s : m), 0); v.salir((q.s - lav) / 1000, app.route.SF[q.i], met.humide);
       if (loin < 250 && q.v > 3 && M.gue(q.s)) for (let k = 0; k < (this.q.mobile ? 2 : 6); k++) { const c = k & 1 ? 1 : -1, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x + fx * 1.2 - fz * c, q.y + 0.2, q.z + fz * 1.2 + fx * c, fx * q.v * 0.5 - fz * c * 4, 2.2 + Math.random() * 2.4, fz * q.v * 0.5 + fx * c * 4, 0.45, 0.8, 5, 0.3); }
       if (id === this.sujet) Object.assign(p, q);
-      const surf = app.route.SF[q.i]; if (q.pou > 0.05 && loin < 700 && q.v > 4) { v.reste = (v.reste || 0) + dt * q.pou * (this.q.mobile ? 20 : 44) * (0.5 + q.v / 40) * (1 + q.glisse * 3); while (v.reste > 1) { v.reste--; const c = Math.random() < 0.5 ? 1 : -1, r = Math.random() * dt * q.v, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x - fx * (1.6 + r) - fz * c * 0.85, q.y + 0.25, q.z - fz * (1.6 + r) + fx * c * 0.85, fx * q.v * 0.22 - fz * c * 1.2, 0.7 + Math.random() * 1.5, fz * q.v * 0.22 + fx * c * 1.2, 0.9 + Math.random() * 0.9, 2 + Math.random() * 2.8, surf, 0.17 + 0.25 * q.pou); } }
+      const surf = app.route.SF[q.i]; if (loin < 400) this.traces.rouler(v, q, surf, met.humide, (s, d) => M.chaussee(s, d)[1], O);
+      if (q.glisse > 0.12 && q.v > 6 && loin < 160 && surf !== 5 && !this.q.mobile) for (let k = 0; k < 3; k++) if (Math.random() < dt * 60 * Math.min(1, q.glisse * 2.5)) { const fx = Math.cos(q.psi), fz = Math.sin(q.psi), c = (Math.random() < 0.5 ? 1 : -1) * 0.8, l = -Math.sign(q.volant || 1) * q.v * 0.12; this.dust.emettre(q.x - fx * 1.5 - fz * c, q.y + 0.15, q.z - fz * 1.5 + fx * c, fx * q.v * 0.35 - fz * l, 1.5 + Math.random() * 2.5, fz * q.v * 0.35 + fx * l, 0.5 + Math.random() * 0.4, 1.1, surf, 0.5); } // gerbe de terre vers l’extérieur
+      if (q.pou > 0.05 && loin < 700 && q.v > 4) { v.reste = (v.reste || 0) + dt * q.pou * (this.q.mobile ? 20 : 44) * (0.5 + q.v / 40) * (1 + q.glisse * 3); while (v.reste > 1) { v.reste--; const c = Math.random() < 0.5 ? 1 : -1, r = Math.random() * dt * q.v, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x - fx * (1.6 + r) - fz * c * 0.85, q.y + 0.25, q.z - fz * (1.6 + r) + fx * c * 0.85, fx * q.v * 0.22 - fz * c * 1.2, 0.7 + Math.random() * 1.5, fz * q.v * 0.22 + fx * c * 1.2, 0.9 + Math.random() * 0.9, 2 + Math.random() * 2.8, surf, 0.17 + 0.25 * q.pou); } }
       if (met.humide > 0.4 && q.v > 8 && loin < 200 && Math.random() < dt * 26) this.dust.emettre(q.x - Math.cos(q.psi) * 1.7, q.y + 0.3, q.z - Math.sin(q.psi) * 1.7, Math.cos(q.psi) * q.v * 0.4, 1.6, Math.sin(q.psi) * q.v * 0.4, 0.45, 0.7, 5, 0.22);
     }
     p.assiette ??= 0; p.tangage ??= 0; this.camera(p, dt, now); this.cam.updateProjectionMatrix();
-    const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, (met.vent - 0.3) * 1.6); this.pluie.maj(dt, this.cam.position, met.pluie);
+    const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, (met.vent - 0.3) * 1.6); this.traces.maj(O); this.pluie.maj(dt, this.cam.position, met.pluie);
     this.phare.intensity = met.nuit > 0.15 ? 26 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
     M.animer(dt, now, p, !!L && met.nuit < 0.6 && p.etat === 1 && this.plan !== 'heli' && this.mode !== 'heli' && !this.q.mobile);
     this.monde.dome.position.copy(this.cam.position); if (this.son && p) this.son.maj(p, this.mode === 'capot' ? 2 : this.cam.position.length());
