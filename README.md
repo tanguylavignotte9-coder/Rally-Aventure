@@ -5,6 +5,10 @@ Tu choisis la voiture, tu lis le roadbook, tu planifies la stratégie. Ton équi
 
 ## Lancer le serveur
 
+**Sous Windows** : double-clique sur `Lancer-Rally-Aventure.bat`. Il installe ce qu'il faut, démarre le serveur et ouvre le jeu. Seul prérequis : [Node.js](https://nodejs.org) (le fichier te guide s'il manque).
+
+À la main :
+
 1. Installer [Node.js](https://nodejs.org) (version 20 ou plus récente).
 2. Dans le dossier du projet :
 

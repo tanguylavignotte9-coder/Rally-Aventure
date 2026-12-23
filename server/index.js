@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Race } from './race.js';
@@ -134,4 +135,17 @@ setInterval(() => {
 setInterval(() => { for (const c of clients) { if (!c.vivant) { c.terminate(); continue; } c.vivant = false; c.ping(); } }, 30e3);
 
 nouvelleCourse(process.env.GRAINE ? +process.env.GRAINE : undefined);
-serveur.listen(conf.port, () => console.log(`Rally-Aventure : http://localhost:${conf.port}\nCode organisateur : ${conf.codeAdmin} (modifiable dans config.json)`));
+const adresse = `http://localhost:${conf.port}`;
+/** Avec --ouvrir (lanceur Windows), affiche le jeu dans le navigateur par défaut. */
+function ouvrirNavigateur() {
+  if (!process.argv.includes('--ouvrir')) return;
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', adresse]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [adresse]];
+  spawn(cmd, args, { stdio: 'ignore', windowsHide: true }).on('error', () => console.log(`Ouvre ${adresse} dans ton navigateur.`));
+}
+wss.on('error', () => {}); // déjà traité par le serveur HTTP
+serveur.on('error', (e) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.log(`Le port ${conf.port} est déjà utilisé : le jeu tourne sans doute déjà dans une autre fenêtre.\nSinon, change "port" dans config.json.`);
+  ouvrirNavigateur(); setTimeout(() => process.exit(1), 1000);
+});
+serveur.listen(conf.port, () => { console.log(`Rally-Aventure : ${adresse}\nCode organisateur : ${conf.codeAdmin} (modifiable dans config.json)`); ouvrirNavigateur(); });

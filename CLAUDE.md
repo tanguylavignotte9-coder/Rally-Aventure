@@ -13,6 +13,7 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - Conduite réaliste et émergente : aucun dépassement scripté. Une voiture double si elle a la puissance, la place et la trajectoire.
 - 3D stylisée soignée, sans fichiers d'assets externes.
 - Phase de développement : ne pas s'occuper des sauvegardes ni de la compatibilité entre versions.
+- Git : pas de pull request, commit direct sur `main`.
 
 ## Architecture
 - `shared/` : code commun serveur + navigateur (tracé, modèle, estimation, physique). Pas d'API Node ici.
