@@ -1,0 +1,20 @@
+{
+  "name": "rally-aventure",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Rallye-raid de 24 h en temps réel, multijoueur, dans le navigateur",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "sim": "node tools/simulate.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}

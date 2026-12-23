@@ -1,0 +1,194 @@
+// Modèle commun à la course en direct et au simulateur de stratégie.
+// Tout ce qui décrit l'adhérence, l'usure, la fatigue et la durée des arrêts est ici.
+import { SURFACES } from './route.js';
+import { PNEUS, iPneu } from './catalog.js';
+import { clamp } from './rng.js';
+
+export const G = 9.81;
+export const ALLURES = [
+  { nom: 'Prudent', court: 'Prudent', grip: 0.62, gaz: 0.72, casse: 0.8, crete: 0.75, effort: 0.8, desc: 'Préserve tout. Pour une voiture blessée ou un pilote épuisé.' },
+  { nom: 'Économe', court: 'Éco', grip: 0.7, gaz: 0.82, casse: 0.9, crete: 0.85, effort: 0.9, desc: 'Moins d’essence et d’usure, peu de temps perdu.' },
+  { nom: 'Normal', court: 'Normal', grip: 0.77, gaz: 0.92, casse: 1, crete: 1, effort: 1, desc: 'Bon rythme tenable toute la course.' },
+  { nom: 'Attaque', court: 'Attaque', grip: 0.84, gaz: 1, casse: 1.1, crete: 1.2, effort: 1.18, desc: 'Rapide, mais pneus, mécanique et pilote en souffrent.' },
+  { nom: 'Maximum', court: 'Max', grip: 0.9, gaz: 1, casse: 1.2, crete: 1.45, effort: 1.4, desc: 'À la limite. Fautes et casse probables si ça dure.' },
+];
+// Pression des pneus
+export const PRESSIONS = [
+  { nom: 'Basse', mu: [1.07, 1.02, 1, 1.02, 0.99, 0.95], crr: [0.72, 1.12, 1.12, 1.1, 1.18, 1.3], punct: 1.7, usure: 1.2, vmax: 36, desc: 'Idéale dans le sable. Fragile sur les cailloux.' },
+  { nom: 'Moyenne', mu: [1, 1, 1, 1, 1, 1], crr: [1, 1, 1, 1, 1, 1], punct: 1, usure: 1, vmax: 99, desc: 'Convient partout.' },
+  { nom: 'Haute', mu: [0.92, 0.97, 0.97, 0.97, 1, 1.02], crr: [1.35, 0.95, 0.96, 0.95, 0.9, 0.88], punct: 0.65, usure: 0.95, vmax: 99, desc: 'Moins de crevaisons sur la roche. S’enfonce dans le sable.' },
+];
+export const ORGANES = [
+  { id: 'moteur', nom: 'Moteur', effet: 'perte de puissance' },
+  { id: 'transmission', nom: 'Transmission', effet: 'perte de motricité' },
+  { id: 'suspension', nom: 'Suspension', effet: 'vitesse réduite sur chemin cassant' },
+  { id: 'refroid', nom: 'Refroidissement', effet: 'le moteur s’use plus vite' },
+  { id: 'chassis', nom: 'Châssis et direction', effet: 'moins précise en virage' },
+];
+
+export function etatInitial(f, setup) {
+  return {
+    fuel: f.res, pneu: iPneu(setup.pneuDepart), usure: 0, creve: 0, secours: f.secours,
+    stock: PNEUS.map((p) => setup.stock[p.id] || 0),
+    dmg: { moteur: 0, transmission: 0, suspension: 0, refroid: 0, chassis: 0 }, fatigue: 0,
+  };
+}
+
+export function adherence(f, e, si, pr, hum) {
+  const S = SURFACES[si], P = PNEUS[e.pneu];
+  let mu = S.mu * P.mu[si] * PRESSIONS[pr].mu[si] * f.grip;
+  if (hum > 0) { let w = S.wet.mu; if (w < 1) w = Math.min(1, w * P.boue); mu *= 1 + (w - 1) * hum; }
+  mu *= 1 - 0.2 * e.usure * e.usure * e.usure;
+  mu *= 1 - 0.09 * e.dmg.chassis - 0.05 * e.dmg.suspension;
+  return e.creve ? mu * 0.7 : mu;
+}
+export function roulement(e, si, pr, hum, ro) {
+  const S = SURFACES[si];
+  return S.crr * PNEUS[e.pneu].crr[si] * PRESSIONS[pr].crr[si] * (1 + (S.wet.crr - 1) * hum) + 0.012 * ro + (e.creve ? 0.05 : 0);
+}
+export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.4 * e.dmg.moteur ** 2) * (1 - 0.18 * e.dmg.transmission);
+
+/** Vitesse de confort sur chemin cassant (m/s). */
+export const vConfort = (f, e, ro) => (64 * f.travel * (1 - 0.35 * e.dmg.suspension)) / (0.55 + 3.1 * ro);
+
+/** Niveau de pilotage effectif, réduit par la fatigue. */
+export const talent = (f, e) => f.vit * (1 - 0.1 * e.fatigue * e.fatigue);
+
+/** Vitesse visée en un point : virage, chemin cassant, crête, visibilité. c = {hum, nuit, vis} */
+export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
+  const A = ALLURES[al], t = talent(f, e);
+  const mu = adherence(f, e, si, pr, c.hum);
+  let v = Math.min(f.vmax, PRESSIONS[pr].vmax);
+  const k = Math.abs(kappa);
+  if (k > 1e-4) v = Math.min(v, Math.sqrt((A.grip * t * mu * G) / k));
+  v = Math.min(v, vConfort(f, e, ro) * A.casse * t);
+  if (kv < -0.001) v = Math.min(v, Math.sqrt((G * 0.95 * A.crete) / -kv));
+  else if (kv > 0.002) v = Math.min(v, Math.sqrt((11 * A.crete * f.travel) / kv));
+  if (c.nuit > 0) v = Math.min(v, f.vmax + (f.nuit * (0.88 + 0.06 * al) - f.vmax) * c.nuit);
+  if (c.pluie > 0) v = Math.min(v, f.vmax * (1 - 0.18 * c.pluie));
+  if (c.vis) v = Math.min(v, c.vis);
+  if (e.creve) v = Math.min(v, 9);
+  return Math.max(v, 3);
+}
+
+/** Usure pendant dt. u : part d'adhérence utilisée (0..1), load : charge moteur (0..1). */
+export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
+  const D = e.dmg, S = SURFACES[si], P = PNEUS[e.pneu], ds = v * dt, soin = 1 / f.soin;
+  const watts = load * f.kw * 1000 * 0.95;
+  e.fuel = Math.max(0, e.fuel - (watts * dt * f.conso) / (0.3 * 34.2e6) - 0.0011 * dt);
+  e.usure = Math.min(1, e.usure + (ds / 430e3) * S.wear * (1 - 0.35 * c.hum) * P.use[si] * PRESSIONS[pr].usure * (0.45 + 1.9 * u * u) * (f.masse / 1950) * (1 + Math.max(0, c.temp - 25) * 0.012));
+  const q = v / vConfort(f, e, ro), q3 = q * q * q;
+  D.suspension = Math.min(1, D.suspension + 2.7e-5 * q3 * dt * soin / f.robust);
+  D.chassis = Math.min(1, D.chassis + 1.7e-5 * q3 * q * dt * soin / f.chocs);
+  const chaud = 1 + Math.max(0, c.temp - 24) * 0.02;
+  D.moteur = Math.min(1, D.moteur + 0.95e-5 * (0.25 + 1.7 * load * load) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt * soin / f.robust);
+  D.transmission = Math.min(1, D.transmission + 0.85e-5 * (0.25 + load * (1.1 + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt * soin / f.robust);
+  D.refroid = Math.min(1, D.refroid + 0.7e-5 * (0.3 + load * 1.4) * chaud * dt / f.robust);
+  e.fatigue = Math.min(1, e.fatigue + (dt / 36000) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015) / f.endu);
+}
+
+/** Crevaisons attendues par mètre. */
+export function risqueCrevaison(e, al, pr, si, ro, v) {
+  return (1 / 900e3) * SURFACES[si].punct * PNEUS[e.pneu].punct * PRESSIONS[pr].punct * (0.4 + 1.5 * ro) * (0.5 + 2.6 * e.usure ** 3) * (0.35 + (v / 24) ** 2) * (0.7 + 0.15 * al);
+}
+
+// ---- Arrêts ----
+/** Durées en secondes. Le mécano travaille pendant que l'équipage dort : on compte le plus long des deux. */
+export function dureeArret(f, e, op) {
+  const essence = op.litres > 0 ? 40 + op.litres / 1.1 : 0;
+  const pneus = op.pneu >= 0 ? 260 : 0;
+  let rep = 0;
+  for (const o of ORGANES) rep += Math.max(0, e.dmg[o.id] - (op.cible?.[o.id] ?? 1));
+  const reparation = (rep * 2300) / (0.45 + 0.55 * f.meca);
+  const repos = (op.repos || 0) * 60;
+  return { essence, pneus, reparation, repos, total: 90 + essence + Math.max(pneus + reparation, repos) };
+}
+export function appliquerArret(f, e, op) {
+  if (op.litres > 0) e.fuel = Math.min(f.res, e.fuel + op.litres);
+  if (op.pneu >= 0) {
+    if (e.stock[op.pneu] > 0) { e.stock[op.pneu]--; e.usure = 0; } else e.usure = Math.min(e.usure, 0.45); // train de dépannage
+    e.pneu = op.pneu; e.creve = 0; e.secours = f.secours;
+  } else if (e.creve || e.secours < f.secours) { e.creve = 0; e.secours = f.secours; }
+  if (op.cible) for (const o of ORGANES) e.dmg[o.id] = Math.min(e.dmg[o.id], op.cible[o.id] ?? 1);
+  const min = op.repos || 0;
+  e.fatigue *= Math.exp(-min / 75);
+}
+
+// ---- Plan de course ----
+export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90 };
+
+export function planDefaut(route, al = 2) {
+  return {
+    secteurs: route.secteurs.map(() => ({ al, pr: 1 })),
+    bivouacs: route.bivouacs.map(() => ({ arret: 'auto', pneu: 'auto', reparer: 'auto', repos: 'auto', plein: 'auto' })),
+    regles: { ...REGLES_DEFAUT },
+  };
+}
+export function nettoyerPlan(route, p) {
+  const d = planDefaut(route), n = (v, lo, hi, def) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(Math.round(+v), lo, hi) : def);
+  const un = (v, l, def) => (l.includes(v) ? v : def);
+  d.secteurs = d.secteurs.map((q, i) => ({ al: n(p?.secteurs?.[i]?.al, 0, 4, q.al), pr: n(p?.secteurs?.[i]?.pr, 0, 2, q.pr) }));
+  d.bivouacs = d.bivouacs.map((_, i) => {
+    const b = p?.bivouacs?.[i] ?? {};
+    return {
+      arret: un(b.arret, ['auto', 'oui', 'non'], 'auto'),
+      pneu: un(b.pneu, ['auto', 'garder', ...PNEUS.map((q) => q.id)], 'auto'),
+      reparer: un(b.reparer, ['auto', 'non', 'rapide', 'complet'], 'auto'),
+      repos: b.repos === 'auto' || b.repos === undefined ? 'auto' : n(b.repos, 0, 240, 'auto'),
+      plein: b.plein === 'auto' || b.plein === undefined ? 'auto' : n(b.plein, 0, 100, 'auto'),
+    };
+  });
+  const r = p?.regles ?? {};
+  d.regles = { pneus: n(r.pneus, 20, 100, 65), reparer: n(r.reparer, 10, 100, 45), repos: n(r.repos, 20, 100, 60), urgence: n(r.urgence, 60, 100, 90), duel: un(r.duel, ['fairplay', 'defendre'], 'fairplay') };
+  return d;
+}
+
+/** Litres nécessaires pour une distance, avec marge de sécurité. */
+export function besoinEssence(route, plan, f, s0, s1) {
+  let l = 0;
+  for (const q of route.secteurs) {
+    const d = Math.min(s1, q.s1) - Math.max(s0, q.s0); if (d <= 0) continue;
+    l += (d / 1e5) * (43 + 60 * q.surf[0] + 9 * q.rough + q.deniv / 130) * f.conso * (f.masse / 2050) ** 0.75 * (0.8 + 0.1 * plan.secteurs[q.i].al);
+  }
+  return l;
+}
+
+/** Meilleur pneu disponible pour la suite du parcours. */
+export function meilleurPneu(route, e, s0, s1, hum = 0) {
+  const surf = SURFACES.map(() => 0);
+  for (const q of route.secteurs) { const d = Math.min(s1, q.s1) - Math.max(s0, q.s0); if (d > 0) q.surf.forEach((v, i) => (surf[i] += (v * d) / (s1 - s0))); }
+  let best = 1, bs = -1;
+  PNEUS.forEach((P, k) => {
+    if (!e.stock[k]) return;
+    let sc = 0;
+    surf.forEach((p, i) => { sc += p * (P.mu[i] * (1 + (SURFACES[i].wet.mu < 0.7 ? (P.boue - 1) * hum : 0)) - 0.06 * (P.use[i] - 1) - 0.35 * SURFACES[i].crr * (P.crr[i] - 1) * 10 - 0.05 * SURFACES[i].punct * P.punct); });
+    if (sc > bs) { bs = sc; best = k; }
+  });
+  return best;
+}
+
+/** Décide de l'arrêt au bivouac b, selon le plan et les consignes automatiques. null = on passe. */
+export function decisionBivouac(route, plan, f, e, b, hum = 0) {
+  const p = plan.bivouacs[b], r = plan.regles, s = route.bivouacs[b].s;
+  if (p.arret === 'non') return null;
+  const nb = route.bivouacs.length, suivant = b + 1 < nb ? route.bivouacs[b + 1].s : route.total;
+  const suivant2 = b + 2 < nb ? route.bivouacs[b + 2].s : route.total;
+  const max = Math.max(...Object.values(e.dmg));
+  const doitPneu = e.usure * 100 >= r.pneus || (e.creve && !e.secours);
+  const doitRep = max * 100 >= r.reparer, doitRepos = e.fatigue * 100 >= r.repos;
+  const besoin = besoinEssence(route, plan, f, s, suivant) * 1.18 + 8, doitFuel = e.fuel < besoin;
+  if (p.arret === 'auto' && !doitPneu && !doitRep && !doitRepos && !doitFuel && p.repos === 'auto') return null;
+  const op = { litres: 0, pneu: -1, cible: null, repos: 0 };
+  // Essence : de quoi atteindre le bivouac suivant celui d'après si le réservoir le permet
+  if (p.plein === 'auto') { const b2 = besoinEssence(route, plan, f, s, suivant2) * 1.15 + 8; op.litres = Math.max(0, Math.min(f.res, b2 <= f.res ? b2 : besoin) - e.fuel); }
+  else op.litres = Math.max(0, (f.res * p.plein) / 100 - e.fuel);
+  if (p.pneu === 'auto') { if (doitPneu || e.usure > 0.45 && doitRep) op.pneu = meilleurPneu(route, e, s, suivant2, hum); }
+  else if (p.pneu !== 'garder') op.pneu = iPneu(p.pneu);
+  const cible = (seuil, fin) => Object.fromEntries(ORGANES.map((o) => [o.id, e.dmg[o.id] > seuil ? Math.min(e.dmg[o.id], fin) : 1]));
+  if (p.reparer === 'complet') op.cible = cible(0.04, 0.03);
+  else if (p.reparer === 'rapide') op.cible = cible(0.35, 0.25);
+  else if (p.reparer === 'auto' && doitRep) op.cible = cible(Math.max(0.15, r.reparer / 100 - 0.2), 0.08);
+  const reste = route.total - s;
+  if (p.repos === 'auto') { if (doitRepos) op.repos = reste < 250e3 ? 20 : e.fatigue > 0.75 ? 75 : 55; } else op.repos = p.repos;
+  return op;
+}
