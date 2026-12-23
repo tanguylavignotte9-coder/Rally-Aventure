@@ -58,7 +58,7 @@ test('course serveur : inscription, départ avec 10 bots, consignes, classement 
   assert.equal(r.inscrire('Ana', { setup: SETUP_DEFAUT, plan: null, couleur: 'x', equipe: 'Team Ana' }), null); r.lancer(18); assert.equal(r.cars.length, 11); assert.match(r.inscrire('Bob', {}), /closes/);
   while (r.t < 700) { r.dette = 5; r.avancer(0); } assert.ok(r.cars.every((c) => c.s > 100));
   assert.equal(r.ordreJoueur('Ana', { type: 'allure', al: 4 }), null); assert.equal(r.detail('Ana').al, 4); assert.ok(r.ordreJoueur('Bob', { type: 'allure', al: 1 }));
-  const cl = r.classement(); assert.equal(cl[0].ecart, 0); for (let i = 1; i < cl.length; i++) assert.ok(cl[i].ecart >= cl[i - 1].ecart); assert.equal(r.instantane().length, 10 + 11 * 22);
+  const cl = r.classement(); assert.equal(cl[0].ecart, 0); for (let i = 1; i < cl.length; i++) assert.ok(cl[i].ecart >= cl[i - 1].ecart); assert.equal(r.instantane().length, 10 + 11 * 34);
   assert.equal(r.detail('Bob'), null);
 });
 
@@ -72,14 +72,17 @@ test('une course courte va jusqu’à l’arrivée et désigne un vainqueur', ()
 test('conduite : glisse maîtrisée sur sol meuble, sans tête-à-queue, sortie de route ni lenteur en virage', () => {
   for (const [g, b] of [[2, 4], [3, 0], [3, 2]]) {
     const r = racingLine(buildRoute(g)), x = rng(g + 9); let q; for (let i = 0; i <= b; i++) q = equipeBot(r, i, x);
-    const c = new Car({ id: b, nom: 'b', ...q, rand: rng(g * 100 + b) }), R = { route: r, t: 0, heureDepart: 11, cars: [c], emit() {} }; c.placer(R, 20, 0); let n = 0, lent = 0, travers = 0, hors = 0, virage = 0, meuble = 0, glisse = 0;
+    const c = new Car({ id: b, nom: 'b', ...q, rand: rng(g * 100 + b) }), R = { route: r, t: 0, heureDepart: 11, cars: [c], emit() {} }; c.placer(R, 20, 0); let n = 0, lent = 0, travers = 0, hors = 0, virage = 0, meuble = 0, glisse = 0, droites = 0, allers = 0, sens = 0, ext = 0;
     for (let k = 0; c.s < 40e3 && R.t < 5000; k++) {
-      c.step(R); R.t += DT; if (k % 5 || c.etat !== 'course' || c.stop || c.e.creve || R.t < c.aide + 10) continue; n++;
+      c.step(R); R.t += DT;
+      if (sens * (c.delta - ext) > 0) ext = c.delta; else if (Math.abs(c.delta - ext) > 0.009) { allers++; sens = Math.sign(c.delta - ext); ext = c.delta; } // le volant change de sens de plus d'un demi-degré
+      if (k % 5 || c.etat !== 'course' || c.stop || c.e.creve || R.t < c.aide + 10) continue; n++;
       if (Math.abs(Math.atan2(c.vy, Math.max(c.vx, 3))) > 0.5) travers++; // près de 30° : la voiture est perdue
       if (Math.abs(r.K[c.i]) > 0.01 && [0, 1, 3].includes(r.SF[c.i])) { meuble++; if (Math.abs(c.vy / Math.max(c.vx, 3)) > 0.09) glisse++; }
       if (Math.abs(c.d) > r.HW[c.i]) hors++;
-      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
+      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.delta * Math.sign(r.KL[c.i]) < 0.009) droites++; if (c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
     }
+    assert.ok(droites / virage < 0.15, `roues avant non engagées en virage : ${droites / virage}`); assert.ok(allers / R.t < 2.5, `volant nerveux : ${allers / R.t} inversions/s`);
     assert.ok(c.s >= 40e3); assert.ok(travers / n < 0.001, `travers ${travers / n}`); assert.ok(glisse / meuble > 0.3, `trop rigide sur sol meuble : ${glisse / meuble}`); assert.ok(hors / n < 0.005, `hors chemin ${hors / n}`); assert.ok(lent / virage < 0.03, `lenteur ${lent / virage}`);
   }
 });

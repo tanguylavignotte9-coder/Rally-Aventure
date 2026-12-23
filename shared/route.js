@@ -239,7 +239,7 @@ export function racingLine(route) {
   for (let i = 0; i < N; i++) { hi[i] = Math.max(0.3, HW[i] - (SF[i] === GOUDRON ? 1.3 : 1.5)); lo[i] = -hi[i]; } // sur sol meuble, la voiture en glisse prend plus de place
   for (const g of dangers) if (g.libre) for (let i = Math.round(g.s / STEP) - 1, z = Math.round((g.s + g.len) / STEP) + 1; i <= z; i++) { lo[i] = Math.max(lo[i], g.libre[0]); hi[i] = Math.min(hi[i], g.libre[1]); if (lo[i] > hi[i]) lo[i] = hi[i] = (lo[i] + hi[i]) / 2; }
   // H = AᵀA + (eps + rho) I, à cinq diagonales ; A = différences secondes + K²
-  const rho = 0.004, eps = 2e-6, c = new Float64Array(N), g = new Float64Array(N), d0 = new Float64Array(N), l1 = new Float64Array(N), l2 = new Float64Array(N);
+  const rho = 0.004, eps = 1.5e-5, c = new Float64Array(N), g = new Float64Array(N), d0 = new Float64Array(N), l1 = new Float64Array(N), l2 = new Float64Array(N);
   for (let i = 0; i < N; i++) c[i] = -2 + K[i] * K[i] * h2;
   for (let i = 1; i < N - 1; i++) { const k = K[i] * h2; g[i - 1] -= k; g[i] -= k * c[i]; g[i + 1] -= k; }
   for (let i = 0; i < N; i++) {

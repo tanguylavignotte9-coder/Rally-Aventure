@@ -20,7 +20,7 @@ export class Car {
     this.vx = 0; this.vy = 0; this.r = 0; this.delta = 0; this.ax = 0; this.ay = 0;
     this.y = 0; this.vyh = 0; this.hg = null; this.comp = 0.1; this.air = 0;
     this.gaz = 0; this.frein = 0; this.u = 0; this.glisse = 0;
-    this.pD = new Float32Array(NP); this.pK = new Float32Array(NP); this.cause = 0; this.prise = 5; this.tVoie = 0; this.aVoulu = 0; this.qr = 0; this.qf = 0; this.pV = new Float32Array(NP); this.pI = 0; this.pH = 0; this.tr = null; this.voie = 0;
+    this.pD = new Float32Array(NP); this.pK = new Float32Array(NP); this.cause = 0; this.prise = 5; this.tVoie = 0; this.aVoulu = 0; this.dvol = 0; this.Ya = 0; this.Yr = 0; this.charge = G; this.appG = 0; this.qr = 0; this.qf = 0; this.pV = new Float32Array(NP); this.pI = 0; this.pH = 0; this.tr = null; this.voie = 0;
     this.c = { hum: 0, pluie: 0, nuit: 0, temp: 25, vis: 0, vent: 0 }; this.poussiere = 0;
     this.tPlan = 0; this.tCond = 0; this.bloque = null; this.tSuivi = 0; this.cede = 0;
     this.stop = null; this.op = null; this.finOp = 0; this.ordre = null; this.bivVu = -1;
@@ -36,7 +36,7 @@ export class Car {
     this.i = i; this.s = s; this.d = d; this.psi = r.TH[i];
     const u = s - i * STEP;
     this.x = r.X[i] + Math.cos(this.psi) * u - Math.sin(this.psi) * d; this.z = r.Z[i] + Math.sin(this.psi) * u + Math.cos(this.psi) * d;
-    this.vx = this.vy = this.r = this.delta = 0; this.hg = null; this.voie = 0; this.tPlan = 0; this.pH = 0; this.tr = null;
+    this.vx = this.vy = this.r = this.delta = this.dvol = this.Ya = this.Yr = 0; this.hg = null; this.voie = 0; this.tPlan = 0; this.pH = 0; this.tr = null;
   }
 
   // ---- Boucle principale ----
@@ -139,6 +139,7 @@ export class Car {
     else if (g === 'crevaison') { e.creve = 0; e.secours--; e.usure *= 0.8; }
     else if (g === 'meche') e.creve = 0;
     else if (g === 'mecanique') for (const o of M.ORGANES) e.dmg[o.id] = Math.min(e.dmg[o.id], 0.45);
+    else if (g === 'enlise') this.placer(R, this.s, clamp(this.d, 1 - R.route.HW[this.i], R.route.HW[this.i] - 1));
     else if (g === 'panne') e.fuel = Math.min(this.f.res, 80);
     else if (g === 'repos') e.fatigue *= Math.exp(-20 / 75);
     this.aide = R.t + 25; // on pousse pour repartir
@@ -165,7 +166,7 @@ export class Car {
 
   /** Construit une trajectoire vers la voie `w` (0 = idéale) et en évalue le temps. */
   essai(R, w, D, V, H, al, pr, sg) {
-    const { route } = R, { LINE, K, HW, SF, KV, N } = route, f = this.f, e = this.e, i0 = this.i + 1, v = Math.max(this.vx, 3), c = this.c;
+    const { route } = R, { LINE, K, HW, SF, KV, GR, N } = route, f = this.f, e = this.e, i0 = this.i + 1, v = Math.max(this.vx, 3), c = this.c;
     const marge = f.larg / 2 + 0.1, ecart = Math.sign(w) * (f.larg + 0.75), cible = (j) => (w === 0 ? LINE[j] : Math.abs(w) > 1 ? clamp(LINE[j] + ecart, marge - HW[j], HW[j] - marge) : w * (HW[j] - marge));
     const T = (this.essaiTr = this.raccord(R, w, cible, i0, v));
     const st = this.stop, lStop = st?.l ?? 65, dStop = st ? (st.aire ? HW[Math.min(N - 1, Math.round(st.s / STEP))] + 5.5 : HW[Math.min(N - 1, Math.round(st.s / STEP))] + 0.75) : 0;
@@ -188,6 +189,8 @@ export class Car {
       let ro = rugosite(route, j, d); if (lk && j * STEP > lk[0] && j * STEP < lk[1] && j * STEP - this.s > 22) ro = 0.3;
       const bord = Math.abs(d) - HW[j]; if (bord > 0) ro += 0.25;
       let lim = M.vLimite(f, e, al, pr, ro, KV[j], SF[j], kap, c) * flou * fauteK;
+      if (bord > 0.5) lim = Math.min(lim, 16 - 5 * Math.min(2, bord)); // hors du chemin, on revient doucement
+      if (Math.abs(kap) > 0.025) lim *= 1 - Math.min(0.14, (Math.abs(kap) - 0.025) * 4); // une épingle demande de la place et du temps pour braquer
       if (w !== 0) lim *= 0.985; // hors trajectoire, la surface est moins propre
       if (st) { const r = st.s - j * STEP; lim = Math.min(lim, r > 0 ? Math.sqrt(2 * 2.4 * r) + 0.5 : 0); }
       if (st?.aire) lim = Math.min(lim, 19);
@@ -197,7 +200,8 @@ export class Car {
     // En remontant depuis la fin : freiner avant le virage, et seulement avec l'adhérence que l'appui laisse libre
     for (let n = H - 2; n >= 0; n--) {
       const mu = M.adherence(f, e, SF[Math.min(N - 1, i0 + n)], pr, c.hum), lat = Math.min(1, (V[n + 1] ** 2 * Math.abs(MU[n])) / (mu * G));
-      const w2 = Math.sqrt(V[n + 1] ** 2 + 2 * STEP * frein * mu * Math.max(0.2, Math.sqrt(1 - lat * lat))); if (w2 < V[n]) V[n] = w2;
+      const w2 = Math.sqrt(V[n + 1] ** 2 + 2 * STEP * Math.max(0.6, frein * mu * Math.max(0.2, Math.sqrt(1 - lat * lat)) + G * Math.min(0, GR[Math.min(N - 1, i0 + n)]))); // en descente, on freine plus tôt
+      if (w2 < V[n]) V[n] = w2;
     }
     // Temps de parcours et rencontres prévues avec les autres
     let t = 0, vv = v, cout = 0, bl = null, vb = 1e9; const amax = 0.7 * M.puissance(f, e) / f.masse;
@@ -283,35 +287,38 @@ export class Car {
     const u = this.s / STEP - this.i, th = route.TH[this.i] + (route.TH[this.i + 1] - route.TH[this.i]) * clamp(u, 0, 1), Kr = route.K[this.i];
     const derive = this.vx > 3.5 ? Math.atan2(this.vy, this.vx) : 0, pente = (lire(this.pD, this.s + 5) - lire(this.pD, this.s)) / 5;
     let cap = this.psi + derive - th - Math.atan(pente / (1 - Kr * this.d)); cap -= Math.round(cap / (2 * Math.PI)) * 2 * Math.PI;
-    const ec = this.d - lire(this.pD, this.s) - this.errD * Math.min(1, v / 20), Lc = 5 + 0.62 * v, meuble = M.deriveePour(si, hum, 0.8);
-    // Courbure voulue : celle de la trajectoire un peu plus loin (la voiture met du temps à se placer), plus le rappel vers la ligne
-    const kv = lire(this.pK, this.s + v * (0.16 + 0.6 * meuble)) - (1.7 * Math.sin(clamp(cap, -1, 1))) / Lc - clamp(ec, -3, 3) / (Lc * Lc);
-    this.prise = prise; const kmax = (0.94 * prise) / (v * v), kap = clamp(kv, -kmax, kmax), appui = (Math.abs(kap) * v * v) / prise, sg = Math.sign(kap);
-    // Angles de dérive à donner aux pneus pour tenir cet appui. L'arrière, déjà occupé à pousser ou à freiner, glisse davantage.
-    const ar = M.deriveePour(si, hum, Math.min(0.9, appui / Math.sqrt(1 - Math.min(0.6, this.qr * this.qr)))), av = M.deriveePour(si, hum, Math.min(0.9, appui / Math.sqrt(1 - Math.min(0.6, this.qf * this.qf))));
-    const normale = b * kap - ar * sg;
-    let cible = Math.atan(f.L * kap);
+    const ec = this.d - lire(this.pD, this.s) - this.errD * Math.min(1, v / 20), Lc = 6 + 0.85 * v, meuble = M.deriveePour(si, hum, 0.8);
+    // Courbure voulue : celle de la trajectoire là où la voiture sera quand les roues auront agi, plus un rappel doux vers la ligne
+    const kv = lire(this.pK, this.s + 0.32 * v + 1) - (1.7 * Math.sin(clamp(cap, -1, 1))) / Lc - clamp(ec, -3, 3) / (Lc * Lc);
+    this.prise = prise; const kmax = (0.94 * prise) / (v * v), kap = clamp(kv, -kmax, kmax), appui = Math.min(0.92, (Math.abs(kap) * v * v) / prise), sg = Math.sign(kap), [kf, kr] = M.TRAIN[si];
+    // Braquage : l'angle géométrique du virage, plus ce que l'avant doit dériver de plus que l'arrière
+    const av = M.deriveePour(si, hum, appui) / kf, ar = M.deriveePour(si, hum, Math.min(0.82, appui / Math.sqrt(1 - Math.min(0.5, this.qr * this.qr)))) / kr;
+    const normale = b * kap - ar * sg; let cible = Math.atan(f.L * kap), contre = 0;
     if (this.vx > 3.5) {
-      cible = normale + (f.a * v * kap) / v + av * sg + 1.1 * (derive - normale) - 0.1 * (this.r - v * kap);
-      const a0 = Math.atan2(this.vy + f.a * this.r, v), mx = Math.min(0.5, M.deriveePour(si, hum, 0.96)); cible = clamp(cible, a0 - mx, a0 + mx); // braquer davantage ne ferait que racler l'avant
+      const p = clamp((this.vx - 3.5) / 3, 0, 1); cible += (av - ar) * sg * p;
+      // Contre-braquage : seulement quand l'arrière part plus loin que la glisse attendue
+      const exces = Math.atan2(this.vy - b * this.r, v) + ar * sg, seuil = 0.05 + 0.25 * ar;
+      contre = Math.sign(exces) * Math.max(0, Math.abs(exces) - seuil) * 1.5; cible += contre - 0.4 * (this.r - v * kap); // et la voiture ne doit pas pivoter plus vite que la route ne tourne
+      const a0 = Math.atan2(this.vy + f.a * this.r, v), mx = Math.min(0.5, M.deriveePour(si, hum, 0.94) / kf); cible = clamp(cible, a0 - mx, a0 + mx); // braquer davantage ne ferait que racler l'avant
     }
     cible = clamp(cible, -0.6, 0.6);
-    this.delta += clamp(cible - this.delta, -2.2 * DT, 2.2 * DT);
+    // Des bras, pas un robot : le volant accélère, tourne et s'arrête progressivement ; il va plus vite pour rattraper une glisse
+    const w = contre ? 17 : 11, vm = contre ? 2.2 : 1.1; this.dvol = clamp(this.dvol + (w * w * (cible - this.delta) - 2 * w * this.dvol) * DT, -vm, vm); this.delta += this.dvol * DT;
 
     // Pédales : suivre le profil de vitesse prévu en anticipant sa pente, sans à-coups
     const s1 = this.s + 0.12 * v + 0.5, dv = 3 + 0.25 * v, V1 = lire(this.pV, s1), V2 = lire(this.pV, s1 + dv);
     let a = clamp((V2 * V2 - V1 * V1) / (2 * dv), -0.9 * prise, 3) + 1.6 * (V1 - this.vx);
     const vk = Math.sqrt((0.95 * prise) / Math.max(Math.abs(kv), 1e-5)); // la voiture élargit : on lève le pied, on ne saute pas sur le frein
     if (vk < v) a = Math.min(a, Math.max((vk - v) / 0.6, -0.35 * prise));
-    a = Math.max(a, -0.92 * prise);
-    const decroche = Math.abs(derive - normale); if (decroche > 0.1 + 0.4 * meuble) a = clamp(a, -0.15 * prise, 0.25 * prise); // en glisse, un pied léger rend l'adhérence à l'arrière
+    a = Math.max(a, -0.92 * prise * Math.max(0.25, Math.sqrt(1 - Math.min(1, appui * appui)))); // on relâche le frein à mesure qu'on braque
+    const decroche = Math.abs(derive - normale); if (decroche > 0.06 + 0.3 * meuble) a = clamp(a, -0.15 * prise, 0.25 * prise); // en glisse, un pied léger rend l'adhérence à l'arrière
     for (const o of this._sg ?? []) { // distance avec la voiture juste devant
       const O = o.car, g = O.s - this.s; if (g < 0.5 || g > 60) continue;
       if (Math.abs(O.d - lire(this.pD, O.s)) > (f.larg + O.f.larg) / 2 + 0.25 && Math.abs(O.d - this.d) > (f.larg + O.f.larg) / 2 + 0.1) continue;
       const gap = Math.max(g - (f.long + O.f.long) / 2, 0.3), ec = v - O.vx, des = 2.2 + 0.3 * v + Math.max(0, (v * ec) / 7);
       a = Math.min(a, 3 * (1 - (des / gap) ** 2));
     }
-    this.aVoulu += (a - this.aVoulu) * 0.2; // le pied a un peu d'inertie : pas de tremblement sur les pédales
+    this.aVoulu += (a - this.aVoulu) * 0.12; // le pied a un peu d'inertie : pas de tremblement sur les pédales
   }
 
   // ---- Dynamique du véhicule ----
@@ -342,10 +349,12 @@ export class Car {
     const gr = route.GR[i], ecart = this.psi - route.TH[i], pente = -f.masse * G * gr * Math.cos(ecart);
     // Répartition de charge
     const b = f.L - f.a, tr = ((f.masse * this.ax - pente) * f.h) / f.L; // en montée aussi, le poids passe sur l'arrière
-    const Nf = Math.max(0, (Fz * b) / f.L - tr), Nr = Math.max(0, (Fz * f.a) / f.L + tr);
+    // Les pneus gomment les petites secousses : seule la charge moyenne compte pour tourner, sauf quand la voiture décolle
+    this.charge += (N - this.charge) * (this.air > 0.06 ? 0.5 : 0.09); const Fm = this.charge * f.masse;
+    const Nf = Math.max(0, (Fm * b) / f.L - tr), Nr = Math.max(0, (Fm * f.a) / f.L + tr);
     // Gaz / frein : le pilote garde de l'adhérence pour tourner
     const lat = Math.min(1, Math.abs(this.ay) / (mu * G)), dispo = Math.sqrt(Math.max(0.12, 1 - lat * lat)) * (this.glisse > 0.3 ? 0.35 : 1);
-    let F = f.masse * this.aVoulu + (av > 0.3 ? res : 0) - pente, Ff = 0, Fr = 0, load = 0;
+    let F = f.masse * this.aVoulu + (av > 0.3 ? rr * f.masse * G + 0.6 * f.cda * vx * av : 0) - pente, Ff = 0, Fr = 0, load = 0;
     if (F > 0) {
       const lim = (Pm * M.ALLURES[this.aide > R.t ? 4 : al].gaz) / Math.max(vx, 5); F = Math.min(F, lim);
       if (e.fuel <= 0) F = 0;
@@ -356,11 +365,12 @@ export class Car {
     let Fx, Fy = 0, u1 = 0;
     if (vx > 3.5) {
       const af = Math.atan2(this.vy + f.a * this.r, vx) - this.delta, ar = Math.atan2(this.vy - b * this.r, vx);
-      const pneu = (al_, n, fx) => { const m = mu * n; if (m <= 0) return 0; const q = fx / m; return -m * Math.sqrt(Math.max(0.12, 1 - q * q)) * M.courbePneu(si, c.hum, al_); };
+      const [kf, kr] = M.TRAIN[si], pneu = (al_, n, fx) => { const m = mu * n; if (m <= 0) return 0; const q = fx / m; return -m * Math.sqrt(Math.max(0.12, 1 - q * q)) * M.courbePneu(si, c.hum, al_); };
       this.qf += (Math.min(0.75, Math.abs(Ff) / (mu * Nf + 1)) - this.qf) * 0.03; this.qr += (Math.min(0.75, Math.abs(Fr) / (mu * Nr + 1)) - this.qr) * 0.03;
-      const Yf = pneu(af, Nf, Ff), Yr = pneu(ar, Nr * 1.05, Fr), cd = Math.cos(this.delta), sd = Math.sin(this.delta);
+      const lx = Math.min(1, (av * DT) / 0.7); this.Ya += (pneu(af * kf, Nf, Ff) - this.Ya) * lx; this.Yr += (pneu(ar * kr, Nr * 1.05, Fr) - this.Yr) * lx; // un pneu met environ un demi-tour de roue à prendre son appui
+      const Yf = this.Ya, Yr = this.Yr, cd = Math.cos(this.delta), sd = Math.sin(this.delta);
       Fx = Ff * cd - Yf * sd + Fr; Fy = Yf * cd + Ff * sd + Yr;
-      const Iz = f.masse * 1.75;
+      const Iz = f.masse * 2;
       this.r += ((f.a * (Yf * cd + Ff * sd) - b * Yr) / Iz) * DT; this.r *= 1 - 0.25 * DT;
       this.vy += (Fy / f.masse - vx * this.r) * DT;
       this.glisse = Math.abs(ar); u1 = Fz > 0 ? Math.hypot(Fx, Fy) / (mu * Fz + 1) : 0;

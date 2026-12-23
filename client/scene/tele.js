@@ -23,7 +23,7 @@ export class Tele {
     const t = new T.CanvasTexture(c); t.mapping = T.EquirectangularReflectionMapping; t.colorSpace = T.SRGBColorSpace; const P = new T.PMREMGenerator(this.r), e = P.fromEquirectangular(t).texture; t.dispose(); P.dispose(); return e;
   }
   nouvelle() {
-    this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.traces = new Traces(this.scene, this.q.mobile ? 1200 : 5000); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
+    this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.traces = new Traces(this.scene, this.q.mobile ? 1200 : 5000); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.off = undefined; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
     this.phare = new T.SpotLight('#fff3d6', 0, 170, 0.52, 0.85, 0.55); this.scene.add(this.phare, this.phare.target);
   }
   demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
@@ -39,16 +39,32 @@ export class Tele {
 
   // ---- Positions reçues du serveur ----
   recevoir(b) {
-    const v = new DataView(b); if (v.getUint8(0) !== 1) return; const S = { T: v.getFloat64(1, true), re: performance.now(), c: new Map() }, n = v.getUint8(9);
-    for (let i = 0, o = 10; i < n; i++, o += 22) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, d: v.getInt16(o + 7, true) / 1000, ec: v.getInt16(o + 9, true) / 10000, v: v.getUint16(o + 11, true) / 100, volant: v.getInt8(o + 13) / 100, comp: v.getInt8(o + 14) / 100, ax: v.getInt8(o + 15) / 8, ay: v.getInt8(o + 16) / 8, gaz: v.getUint8(o + 17) / 255, frein: v.getUint8(o + 18) / 255, glisse: v.getUint8(o + 19) / 200, pou: v.getUint8(o + 20) / 255, cause: v.getUint8(o + 21) });
-    const d = this.snaps.at(-1); if (d && S.T <= d.T) return; this.snaps.push(S); if (this.snaps.length > 12) this.snaps.shift();
+    const v = new DataView(b); if (v.getUint8(0) !== 1) return; const S = { T: v.getFloat64(1, true), re: performance.now() / 1000, c: new Map() }, n = v.getUint8(9);
+    for (let i = 0, o = 10; i < n; i++, o += 34) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, x: v.getInt32(o + 7, true) / 1000, z: v.getInt32(o + 11, true) / 1000, d: v.getInt16(o + 15, true) / 1000, psi: v.getInt16(o + 17, true) / 10000, v: v.getUint16(o + 19, true) / 100, volant: v.getInt16(o + 21, true) / 10000, comp: v.getInt16(o + 23, true) / 1000, ax: v.getInt16(o + 25, true) / 500, ay: v.getInt16(o + 27, true) / 500, gaz: v.getUint8(o + 29) / 255, frein: v.getUint8(o + 30) / 255, glisse: v.getUint8(o + 31) / 200, pou: v.getUint8(o + 32) / 255, cause: v.getUint8(o + 33) });
+    const d = this.snaps.at(-1); if (d && S.T <= d.T) return; this.snaps.push(S); if (this.snaps.length > 40) this.snaps.shift();
+    // Horloge : décalage moyen entre le temps de la course et celui du navigateur, et irrégularité des arrivées
+    const vit = this.app.meta?.vitesse || 1, off = S.T / vit - S.re; if (this.vitH !== vit || this.off === undefined || Math.abs(off - this.off) > 0.8) { this.vitH = vit; this.off = off; this.retardR = 0.03; }
+    const e = off - this.off; this.off += e * (vit > 1 ? 0.15 : 0.02); this.retardR = Math.max(this.retardR * 0.998, -e);
   }
+  /** Temps de course à afficher : juste assez en retard pour avoir toujours deux instantanés autour. */
+  horloge(now, dt, vit) {
+    const cible = (now / 1000 + this.off - clamp(0.06 + 1.3 * this.retardR, 0.08, 0.5)) * vit;
+    if (this.tR === null || Math.abs(cible - this.tR) > 1.2 * vit) return (this.tR = cible);
+    return (this.tR = Math.max(this.tR, this.tR + dt * vit + (cible - this.tR - dt * vit) * Math.min(1, dt * 2)));
+  }
+  /** État d'une voiture au temps t : courbe passant par les instantanés avec leur vitesse, sans cassure entre deux. */
   etatA(id, t) {
-    const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null; const u = A === B ? 1 : clamp((t - A.T) / (B.T - A.T), 0, 1.6), o = { etat: b.etat, fl: b.fl, cause: b.cause };
-    for (const k of ['s', 'd', 'ec', 'v', 'volant', 'comp', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou']) o[k] = a[k] + (b[k] - a[k]) * u; return this.poser(o);
+    const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null;
+    const h = B.T - A.T || 1, u = A === B ? 1 : clamp((t - A.T) / h, 0, 1 + 0.12 / h), o = { etat: b.etat, fl: b.fl, cause: b.cause }, L = ['v', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou', 'd', 's', 'comp'];
+    for (const k of L) o[k] = a[k] + (b[k] - a[k]) * u;
+    const P = S[i - 2], N = S[i + 1], p = P?.c.get(id), n = N?.c.get(id), saut = Math.hypot(b.x - a.x, b.z - a.z) > Math.max(a.v, b.v, 3) * h * 1.6 + 1, tour = (x) => x - Math.round(x / (2 * Math.PI)) * 2 * Math.PI;
+    if (saut || h > 0.35 || u > 1) { o.psi = a.psi + tour(b.psi - a.psi) * u; o.volant = a.volant + (b.volant - a.volant) * u; if (h > 0.35) return this.poser(o); o.x = a.x + (b.x - a.x) * u; o.z = a.z + (b.z - a.z) * u; o.cap = a.v > 3 ? Math.atan2(b.z - a.z, b.x - a.x) : o.psi; return this.poser(o); }
+    const u2 = u * u, u3 = u2 * u, pente = (k, dif) => { const m = dif(a[k], b[k]) / h, m0 = p ? (dif(p[k], b[k]) / (B.T - P.T)) : m, m1 = n ? dif(a[k], n[k]) / (N.T - A.T) : m; return [m0, m1]; };
+    const her = (k, dif) => { const [m0, m1] = pente(k, dif), D = dif(a[k], b[k]); o['d' + k] = ((6 * u - 6 * u2) * D) / h + (3 * u2 - 4 * u + 1) * m0 + (3 * u2 - 2 * u) * m1; return a[k] + (3 * u2 - 2 * u3) * D + h * ((u3 - 2 * u2 + u) * m0 + (u3 - u2) * m1); }, dir = (x, y) => y - x;
+    o.x = her('x', dir); o.z = her('z', dir); o.volant = her('volant', dir); o.psi = her('psi', (x, y) => tour(y - x)); o.cap = o.v > 3 ? Math.atan2(o.dz, o.dx) : o.psi; return this.poser(o);
   }
   poser(o) {
-    const R = this.app.route, i = clamp(Math.floor(o.s / STEP), 0, R.N - 2), u = o.s / STEP - i, th = R.TH[i] + (R.TH[i + 1] - R.TH[i]) * u; o.i = i; o.x = R.X[i] + (R.X[i + 1] - R.X[i]) * u - Math.sin(th) * o.d; o.z = R.Z[i] + (R.Z[i + 1] - R.Z[i]) * u + Math.cos(th) * o.d; o.y = R.Y[i] + (R.Y[i + 1] - R.Y[i]) * u; o.th = th; o.psi = th + o.ec;
+    const R = this.app.route, i = clamp(Math.floor(o.s / STEP), 0, R.N - 2), u = o.s / STEP - i, th = R.TH[i] + (R.TH[i + 1] - R.TH[i]) * u; o.i = i; if (o.x === undefined) { o.x = R.X[i] + (R.X[i + 1] - R.X[i]) * u - Math.sin(th) * o.d; o.z = R.Z[i] + (R.Z[i + 1] - R.Z[i]) * u + Math.cos(th) * o.d; } o.y = R.Y[i] + (R.Y[i + 1] - R.Y[i]) * u; o.th = th; o.psi ??= th; o.cap ??= o.psi; o.ec = o.psi - th; o.ec -= Math.round(o.ec / (2 * Math.PI)) * 2 * Math.PI;
     const bord = Math.abs(o.d) - R.HW[i]; if (bord > 0 && !this.monde.aire(i)) o.y += 0.1 * Math.min(1, bord); o.pente = R.GR[i] + (R.GR[i + 1] - R.GR[i]) * u;
     // Chaque roue suit le relief du danger qu'elle traverse ; la caisse suit la moyenne
     const r = [[1.3, -0.8], [1.3, 0.8], [-1.3, -0.8], [-1.3, 0.8]].map(([a, c]) => { const s = o.s + a, g = dangerEn(R, clamp(Math.floor(s / STEP), 0, R.N - 1)); return g ? reliefDanger(g, s - g.s, o.d + c) : 0; }), m = (r[0] + r[1] + r[2] + r[3]) / 4; o.y += m; o.sols = r.map((h) => h - m); return o;
@@ -73,7 +89,9 @@ export class Tele {
     else if (m === 'drone') { const a = now * 0.0002, d = p.etat === 2 ? 11 : 17; W.set(p.x + Math.cos(a + p.th) * d, p.y + 4.6, p.z + Math.sin(a + p.th) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.4); fov = 46; doux = 4; }
     else if (m === 'capot') { W.set(p.x + fx * 0.32, p.y + 1.94 + p.assiette, p.z + fz * 0.32); L.set(p.x + fx * 22, p.y + 1.1 + (p.pente + p.tangage * 0.5) * 22, p.z + fz * 22); fov = 66; doux = 60; }
     else if (m === 'libre') { const { a, h, d } = this.orbite; W.set(p.x + Math.cos(a) * Math.cos(h) * d, p.y + 0.8 + Math.sin(h) * d, p.z + Math.sin(a) * Math.cos(h) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 0.5); doux = 60; fov = 50; }
-    else { const d = 8.6; W.set(p.x - Math.cos(p.th + p.ec * 0.45) * d, p.y + 2.9 - p.pente * d * 0.7, p.z - Math.sin(p.th + p.ec * 0.45) * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.2); L.x += fx * 5; L.z += fz * 5; L.y += 0.4; fov = 54 + p.v * 0.24; doux = 9; }
+    else { // Poursuite : derrière la direction de marche, avec un temps de retard. On voit le nez entrer dans le virage et l'arrière glisser.
+      const d = 8.6; if (this.coupe || this.az === undefined) this.az = p.cap; let e = p.cap - this.az; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; this.az += e * (1 - Math.exp(-4.5 * dt));
+      const cx = Math.cos(this.az), cz = Math.sin(this.az); W.set(p.x - cx * d, p.y + 2.9 - p.pente * d * 0.7, p.z - cz * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.2); L.x += cx * 5; L.z += cz * 5; L.y += 0.4; fov = 54 + p.v * 0.24; doux = 25; }
     // Les positions de caméra sont suivies relativement à la voiture : aucun retard à grande vitesse
     const rel = W.sub(new T.Vector3(p.x, p.y, p.z)), rl = L.sub(new T.Vector3(p.x, p.y, p.z)), k = this.coupe ? 1 : 1 - Math.exp(-doux * dt); this.position.lerp(rel, k); this.lookL.lerp(rl, k); c.position.copy(this.position); const tr = m === 'capot' ? p.v * 0.0005 : m === 'heli' ? 0.05 : 0; if (tr) c.position.y += Math.sin(now * 0.021) * tr + Math.sin(now * 0.0017) * tr; c.up.set(0, 1, 0); c.lookAt(this.lookL); c.fov = this.coupe ? fov : lerp(c.fov, fov, 1 - Math.exp(-5 * dt)); this.coupe = false;
   }
@@ -85,15 +103,15 @@ export class Tele {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; if (this.w !== w || this.h !== h || this.e !== this.ech) { this.w = w; this.h = h; this.e = this.ech; this.r.setPixelRatio(this.ech); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
     const app = this.app, course = app.meta.phase !== 'inscription' && this.snaps.length; let p, L = null, vit = app.meta.vitesse || 1;
     if (course) {
-      const S = this.snaps.at(-1), cible = S.T + ((now - S.re) / 1000) * vit - 0.24 * vit; if (this.tR === null || Math.abs(cible - this.tR) > 1.5 * vit) this.tR = cible; else this.tR += dt * vit + (cible - this.tR) * Math.min(1, dt * 1.6);
+      const S = this.snaps.at(-1); this.horloge(now, dt, vit);
       if (app.meta.phase === 'fin') this.tR = S.T; L = new Map(); for (const id of S.c.keys()) { const q = this.etatA(id, this.tR); if (q) L.set(id, q); }
       const s = this.choisir(L, now); if (s !== this.sujet) { this.sujet = s; this.coupe = true; } p = L.get(this.sujet);
     }
-    if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, ec: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0 }); }
+    if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0 }); }
     const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; M.maj(O.x, O.y, O.z, p.i, this.coupe); const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route.seed, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = 0; met.humide = 0; met.nuages *= 0.5; met.nuit = 0; } M.lumiere(met, dt);
     if (L) for (const [id, q] of L) {
       let v = this.voitures.get(id); const loin = Math.abs(q.s - p.s); if (loin > 1500) { if (v) v.g.visible = false; continue; } if (!v) { v = new Voiture3D(app.meta.cars[id], this.q); this.voitures.set(id, v); this.scene.add(v.g); } v.g.visible = true;
-      q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); q.roulis = clamp(q.ay * 0.016, -0.13, 0.13) + 0.012 * noise1(q.s / 4, 3); q.tangage = clamp(q.ax * 0.012, -0.085, 0.07) + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RB[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + q.sols[k] + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
+      q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); const mou = 1 - Math.exp(-8 * dt); v.ro = (v.ro ?? 0) + (clamp(q.ay * 0.018, -0.13, 0.13) - (v.ro ?? 0)) * mou; v.ta = (v.ta ?? 0) + (clamp(q.ax * 0.013, -0.085, 0.07) - (v.ta ?? 0)) * mou; q.roulis = v.ro + 0.012 * noise1(q.s / 4, 3); q.tangage = v.ta + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RB[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + q.sols[k] + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
       v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position); const lav = app.route.bivouacs.reduce((m, b) => (b.s < q.s ? b.s : m), 0); v.salir((q.s - lav) / 1000, app.route.SF[q.i], met.humide);
       if (loin < 250 && q.v > 3 && M.gue(q.s)) for (let k = 0; k < (this.q.mobile ? 2 : 6); k++) { const c = k & 1 ? 1 : -1, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x + fx * 1.2 - fz * c, q.y + 0.2, q.z + fz * 1.2 + fx * c, fx * q.v * 0.5 - fz * c * 4, 2.2 + Math.random() * 2.4, fz * q.v * 0.5 + fx * c * 4, 0.45, 0.8, 5, 0.3); }
       if (id === this.sujet) Object.assign(p, q);

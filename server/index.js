@@ -118,12 +118,14 @@ wss.on('connection', (ws) => {
 });
 
 // ---- Horloges ----
-let avant = performance.now(), n = 0;
+let avant = performance.now(), envoi = 0;
 setInterval(() => {
   const now = performance.now(), dt = (now - avant) / 1000; avant = now;
   race.avancer(dt);
-  if (++n % 2 === 0 && race.phase === 'course') { const b = race.instantane(); for (const c of clients) if (c.readyState === 1 && c.bufferedAmount < 65536) c.send(b); }
-}, 50);
+  if (race.phase === 'course' && now >= envoi) {
+    envoi = Math.max(envoi + 1000 / 30, now - 20); // 30 envois par seconde en moyenne, même si l'horloge du système est grossière
+    const b = race.instantane(); for (const c of clients) if (c.readyState === 1 && c.bufferedAmount < 65536) c.send(b); }
+}, 8);
 setInterval(() => {
   for (const c of clients) c.quota = Math.min(40, c.quota + 10);
   if (race.phase === 'inscription' && race.departPrevu && Date.now() >= race.departPrevu) {

@@ -11,6 +11,9 @@ export const G = 9.81;
  * Sur sol dur, la courbe monte vite puis retombe : la voiture est précise. Sur sol meuble, le pneu doit creuser pour trouver
  * son appui : la force monte lentement et ne retombe pas. La voiture tourne donc en glisse, et reste contrôlable.
  */
+/** Raideur relative de l'essieu avant et arrière. L'avant demande plus d'angle que l'arrière : il faut braquer pour tourner,
+ *  la voiture prévient en élargissant, et l'arrière ne passe devant que sous les gaz ou au freinage. */
+export const TRAIN = [[0.72, 1.3], [0.72, 1.3], [0.8, 1.2], [0.72, 1.3], [0.78, 1.22], [0.85, 1.15]];
 export const DERIVE = [{ B: 5.8, C: 1.12 }, { B: 6.4, C: 1.12 }, { B: 11.5, C: 1.25 }, { B: 6.8, C: 1.14 }, { B: 9, C: 1.2 }, { B: 15, C: 1.38 }]; // sable, gravier, roche, terre, dur, goudron
 export const courbePneu = (si, hum, a) => { const P = DERIVE[si]; return Math.sin(P.C * Math.atan(P.B * (si === 3 || si === 4 ? 1 - 0.25 * hum : 1) * a)); };
 /** Angle de dérive nécessaire pour utiliser la part q de l'adhérence. */
