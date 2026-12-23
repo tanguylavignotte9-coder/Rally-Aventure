@@ -20,6 +20,7 @@ Serveur Node sur PC personnel, exposé par tunnel Cloudflare. Interface et texte
 - `server/` : HTTP + WebSocket, déroulé de la course. Le serveur fait autorité.
 - `client/` : Three.js sans étape de build.
 - `client/scene/` : `formes.js` (géométrie, végétation), `ouvrages.js` (bâtiments, animaux, lieux de vie par biome), `monde.js` (terrain, route, pose du décor), `voitures.js`, `tele.js` (caméras). Le décor reste toujours hors de la chaussée (`Monde.libre`) et n'influe pas sur la physique.
+- Même route partout : le serveur et chaque navigateur recalculent le tracé depuis la graine. `shared/route.js` et `shared/rng.js` n'utilisent donc que `shared/exact.js` pour sin, cos, exp, log et puissances (jamais `Math.sin`, `**`, ni de tri au hasard) : le moindre écart d'arrondi change tout le parcours. `empreinte` le vérifie au chargement.
 - Trajectoire idéale (`racingLine`, `shared/route.js`) : courbure minimale sous contrainte de largeur (ADMM), donc extérieur, corde, extérieur. Elle contourne les dangers qui ont un passage (`libre`).
 - Pneus (`DERIVE`, `courbePneu`, `TRAIN`, `shared/model.js`) : une courbe par surface, avec un temps de réponse (0,7 m roulés). Voiture légèrement sous-vireuse (`TRAIN`) : il faut braquer pour tourner, les roues avant sont toujours engagées en virage. Sol meuble progressif, l'arrière glisse d'environ 5° ; sol dur précis.
 - Dangers : `reliefDanger` sert à la fois aux suspensions et au dessin (`Monde.obstacle`). Tout ce qui fait ralentir doit se voir. `cause` (dernier octet de l'instantané) explique le ralentissement à l'écran.

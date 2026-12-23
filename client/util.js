@@ -19,7 +19,7 @@ export function bulle(el, txt) {
   el.addEventListener('pointermove', (e) => montrerBulle(typeof txt === 'function' ? txt(e) : txt, e.clientX, e.clientY)); el.addEventListener('pointerleave', cacherBulle);
   el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); montrerBulle(typeof txt === 'function' ? txt() : txt, r.left, r.top); }); el.addEventListener('blur', cacherBulle);
 }
-export function toast(txt, niveau = 'ok') { const d = h('div', { class: niveau }, txt); document.getElementById('toasts').append(d); setTimeout(() => d.remove(), 4200); }
+export function toast(txt, niveau = 'ok') { const d = h('div', { class: niveau }, txt); document.getElementById('toasts').append(d); setTimeout(() => d.remove(), txt.length > 120 ? 20000 : 4200); }
 export const duree = (t) => { t = Math.max(0, Math.round(t / 60)); return `${Math.floor(t / 60)} h ${String(t % 60).padStart(2, '0')}`; };
 export const minutes = (t) => (t < 90 ? `${Math.round(t)} s` : t < 5400 ? `${Math.round(t / 60)} min` : duree(t));
 export const heure = (x) => { const m = Math.round((((x % 24) + 24) % 24) * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };

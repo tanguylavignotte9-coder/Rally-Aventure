@@ -109,3 +109,13 @@ test('au départ, les voitures font la queue sans se chevaucher et partent de la
     }
   }
 });
+
+test('même route sur toutes les machines : aucun calcul dépendant du moteur JavaScript, empreinte connue', async () => {
+  const { readFileSync } = await import('node:fs'), { empreinte } = await import('../shared/route.js'), E = await import('../shared/exact.js');
+  for (const f of ['route.js', 'rng.js', 'exact.js']) {
+    const code = readFileSync(new URL('../shared/' + f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+    assert.ok(!/Math\.(?!abs|ceil|floor|round|sign|sqrt|min|max|imul|PI\b)\w+|\*\*|=> *\w+\(\) *- *0?\.5/.test(code), `${f} : calcul différent d'un navigateur à l'autre`);
+  }
+  for (let x = -30; x < 30; x += 0.37) { assert.ok(Math.abs(E.sin(x) - Math.sin(x)) < 1e-14 && Math.abs(E.cos(x) - Math.cos(x)) < 1e-14); assert.ok(Math.abs(E.exp(x) / Math.exp(x) - 1) < 1e-13); if (x > 0) assert.ok(Math.abs(E.pow(x, 1.7) / x ** 1.7 - 1) < 1e-13); }
+  assert.equal(empreinte(racingLine(buildRoute(1, 100))), 1828034796); // à mettre à jour quand la génération du parcours change
+});

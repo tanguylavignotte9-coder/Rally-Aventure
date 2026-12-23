@@ -1,5 +1,5 @@
 // Point d'entrée : connexion, état partagé, onglets.
-import { buildRoute, racingLine } from '/shared/route.js';
+import { buildRoute, racingLine, empreinte } from '/shared/route.js';
 import { h, toast, duree, heure } from '/util.js';
 import { vueParcours } from '/ui/parcours.js';
 import { vuePreparer } from '/ui/preparer.js';
@@ -50,7 +50,8 @@ function recevoirCourse(m) {
   const phase = app.meta?.phase; app.decalage = m.maintenant - Date.now(); app.meta = m;
   const nouvelle = graine !== m.seed;
   if (nouvelle) {
-    graine = m.seed; app.route = racingLine(buildRoute(m.seed, m.longueurKm)); app.live = null; app.moi = null; app.T = 0;
+    graine = m.seed; app.route = racingLine(buildRoute(m.seed, m.longueurKm)); app.memeRoute = empreinte(app.route) === m.empreinte;
+    if (!app.memeRoute) toast('Ce navigateur n’a pas calculé la même route que le serveur. Recharge la page avec Ctrl+F5 ; si le message revient, préviens l’organisateur.', 'erreur'); app.live = null; app.moi = null; app.T = 0;
     for (const k in VUES) if (!vues[k]) vues[k] = VUES[k][1]($('vue-' + k), app) || {};
     app.dire('nouvelle', m);
   }

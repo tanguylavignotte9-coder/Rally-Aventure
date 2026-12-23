@@ -1,5 +1,6 @@
 // Génération du parcours : tracé, relief, surfaces, roadbook. Tout découle de la graine.
 // Le tracé avance toujours vers l'est (x croissant) : il ne se recoupe jamais.
+import { sin, cos, exp, pow } from './exact.js'; // jamais Math.sin, Math.cos, Math.exp ni ** ici : ils varient d'un navigateur à l'autre
 import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 
 export const STEP = 5; // m entre deux points du tracé
@@ -57,7 +58,7 @@ export function buildRoute(seed, longueurKm = 1650) {
   const sections = [];
   let s = 0, prev = -1, sac = [];
   while (s < total) {
-    if (!sac.length) sac = BIOMES.map((_, i) => i).concat([1, 3]).sort(() => R() - 0.5);
+    if (!sac.length) { sac = BIOMES.map((_, i) => i).concat([1, 3]); for (let i = sac.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [sac[i], sac[j]] = [sac[j], sac[i]]; } }
     let j = sac.findIndex((b) => b !== prev); if (j < 0) { sac = []; continue; }
     const b = s === 0 ? 1 : sac.splice(j, 1)[0];
     const len = R.range(16e3, 48e3);
@@ -73,9 +74,9 @@ export function buildRoute(seed, longueurKm = 1650) {
   while (s < total) {
     while (sec < sections.length - 1 && s > sections[sec].s1) sec++;
     const B = BIOMES[sections[sec].b];
-    s += B.gap[0] + (B.gap[1] - B.gap[0]) * R() ** 1.8;
-    const r = B.r[0] * (B.r[1] / B.r[0]) ** R();
-    let ang = B.ang[0] + (B.ang[1] - B.ang[0]) * R() ** 1.6;
+    s += B.gap[0] + (B.gap[1] - B.gap[0]) * pow(R(), 1.8);
+    const r = B.r[0] * pow(B.r[1] / B.r[0], R());
+    let ang = B.ang[0] + (B.ang[1] - B.ang[0]) * pow(R(), 1.6);
     const drift = 0.75 * noise1(s / 60e3, seed + 5);
     let sign = R() < 0.5 + clamp((th - drift) * 0.45, -0.5, 0.5) ? -1 : 1;
     if (Math.abs(th + sign * ang) > 1.42) sign = -sign;
@@ -101,7 +102,7 @@ export function buildRoute(seed, longueurKm = 1650) {
     X[i] = x; Z[i] = z; TH[i] = th;
     while (si < sections.length && sections[si].s0 <= i * STEP) sections[si++].x0 = x;
     const kNext = i + 1 < N ? K[i + 1] : 0, mid = th + ((K[i] + kNext) / 2) * STEP * 0.5;
-    x += Math.cos(mid) * STEP; z += Math.sin(mid) * STEP;
+    x += cos(mid) * STEP; z += sin(mid) * STEP;
     th += ((K[i] + kNext) / 2) * STEP;
   }
   Object.assign(route, { X, Z, TH, K, virages });
@@ -179,15 +180,15 @@ export function rugosite(route, i, d) {
 /** Relief des dangers, en mètres au-dessus de la chaussée. Le même calcul sert aux suspensions et au dessin : ce qui secoue se voit. */
 export function reliefDanger(g, u, d) {
   if (!g || u < 0 || u > g.len || g.forme === 'pont' || g.forme === 'gue') return 0;
-  const A = 0.05 + 0.035 * g.niveau, b = Math.min(1, u / 1.2, (g.len - u) / 1.2), m = g.len / 2, G = (x, w) => Math.exp(-((x / w) ** 2));
+  const A = 0.05 + 0.035 * g.niveau, b = Math.min(1, u / 1.2, (g.len - u) / 1.2), m = g.len / 2, G = (x, w) => exp((-x / w) * (x / w));
   if (g.w) { const e = (g.w / 2 - Math.abs(d - g.c)) / 0.5; if (e <= 0) return 0; const f = b * Math.min(1, e), n = 0.5 + 0.5 * noise2(u / 0.9, d / 0.9, g.k + 7);
-    if (g.forme === 'ornieres') return f * A * (0.5 - 0.5 * Math.cos((2 * Math.PI * (d - g.c)) / 1.75) + 0.35 * n);
+    if (g.forme === 'ornieres') return f * A * (0.5 - 0.5 * cos((2 * Math.PI * (d - g.c)) / 1.75) + 0.35 * n);
     if (g.forme === 'nids') { const x = noise2((0.8 * u + 0.6 * d) / 1.7, (0.8 * d - 0.6 * u) / 1.5, g.k + 9); return f * A * (1.1 * smooth(-0.35, 0.05, x) * (1 - 0.6 * smooth(0.05, 0.6, x)) + 0.15 * n); }
     return f * A * (g.forme === 'affaisse' ? 0.3 + 0.8 * n * n : 0.9 * n * n); }
   if (g.forme === 'saignee') { const q = u - m - 0.12 * d; return 1.25 * A * b * (G(q - 1.05, 0.55) + G(q + 1.05, 0.55)); }
   if (g.forme === 'bosse') return 1.5 * A * b * G(u - m, g.type === 'Ralentisseur' ? 0.8 : 1.7);
   if (g.forme === 'marche') return 1.3 * A * smooth(m - 0.9, m - 0.35, u) * (1 - smooth(m, g.len, u));
-  if (g.forme === 'racines') return A * b * Math.max(0, Math.sin(u * 1.7 + d * 0.55 + 1.2 * noise1(d / 2 + g.k, 5))) ** 3;
+  if (g.forme === 'racines') { const h = Math.max(0, sin(u * 1.7 + d * 0.55 + 1.2 * noise1(d / 2 + g.k, 5))); return A * b * h * h * h; }
   return 0.9 * A * b * (0.75 + 0.25 * noise2(u / 3, d / 2, g.k + 3)); // langue de sable
 }
 
@@ -294,4 +295,11 @@ export function notesRoadbook(route, s0, s1, minNiveau = 0) {
   for (const c of route.sections) if (c.s0 >= s0 && c.s0 < s1) out.push({ s: c.s0, type: 'terrain', niveau: 0, txt: `Entrée : ${c.nom}` });
   for (const b of route.bivouacs) if (b.s >= s0 && b.s < s1) out.push({ s: b.s, type: 'bivouac', niveau: 0, txt: `Bivouac ${b.nom}` });
   return out.sort((a, b) => a.s - b.s);
+}
+
+/** Empreinte du tracé : le navigateur vérifie qu'il a exactement la même route que le serveur. */
+export function empreinte(route) {
+  let h = 2166136261;
+  for (const k of ['X', 'Y', 'Z', 'TH', 'HW', 'SF', 'RB', 'DG', 'LINE']) { const a = Float64Array.from(route[k]), o = new Uint32Array(a.buffer); for (let i = 0; i < o.length; i++) h = Math.imul(h ^ o[i], 16777619); }
+  return h >>> 0;
 }

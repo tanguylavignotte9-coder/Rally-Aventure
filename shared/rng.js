@@ -1,4 +1,6 @@
 // Aléatoire et bruit déterministes : même graine => même monde sur le serveur et chez les joueurs.
+import { cos, log } from './exact.js';
+
 export function rng(seed) {
   let a = seed >>> 0;
   const f = () => {
@@ -9,7 +11,7 @@ export function rng(seed) {
   };
   f.range = (lo, hi) => lo + (hi - lo) * f();
   f.pick = (arr) => arr[Math.floor(f() * arr.length)];
-  f.gauss = () => Math.sqrt(-2 * Math.log(1 - f())) * Math.cos(2 * Math.PI * f());
+  f.gauss = () => Math.sqrt(-2 * log(1 - f())) * cos(2 * Math.PI * f());
   return f;
 }
 

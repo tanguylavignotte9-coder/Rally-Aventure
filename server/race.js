@@ -1,5 +1,5 @@
 // Déroulé d'une course : inscriptions, départs, simulation en temps réel, classement, événements.
-import { buildRoute, racingLine, LIGNE_DEPART } from '../shared/route.js';
+import { buildRoute, racingLine, empreinte, LIGNE_DEPART } from '../shared/route.js';
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
@@ -12,7 +12,7 @@ const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
 export class Race {
   constructor({ seed, longueurKm, onEvent, onPhase }) {
     this.seed = seed; this.onEvent = onEvent; this.onPhase = onPhase;
-    this.route = racingLine(buildRoute(seed, longueurKm));
+    this.route = racingLine(buildRoute(seed, longueurKm)); this.empreinte = empreinte(this.route);
     this.phase = 'inscription'; this.departPrevu = null; this.heureDepart = 12; this.t = 0; this.vitesse = 1; this.dette = 0;
     this.inscrits = new Map(); this.cars = []; this.fil = []; this.ordre = new Map(); this.k = 0;
   }
@@ -90,7 +90,7 @@ export class Race {
   // ---- Messages ----
   meta() {
     return {
-      seed: this.seed, longueurKm: this.route.longueurKm, phase: this.phase, departPrevu: this.departPrevu, heureDepart: this.heureDepart, vitesse: this.vitesse,
+      seed: this.seed, empreinte: this.empreinte, longueurKm: this.route.longueurKm, phase: this.phase, departPrevu: this.departPrevu, heureDepart: this.heureDepart, vitesse: this.vitesse,
       inscrits: [...this.inscrits].map(([j, x]) => ({ joueur: j, equipe: x.equipe, couleur: x.couleur })),
       cars: this.cars.map((c) => ({ id: c.id, nom: c.nom, joueur: c.joueur, couleur: c.couleur, numero: c.numero, type: c.f.type, larg: c.f.larg, tDepart: c.tDepart, pilote: c.f.pil.nom, copilote: c.f.cop.nom })),
     };
