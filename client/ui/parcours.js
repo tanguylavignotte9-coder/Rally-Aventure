@@ -34,7 +34,7 @@ export function vueParcours(el, app) {
     const nb = (v) => Math.round(v).toLocaleString('fr-FR');
     carte.replaceChildren(h('header.hero', {},
       h('div', {}, h('p.muet', {}, avant() ? 'Le parcours de la prochaine course' : 'Le parcours de la course'), h('h1', {}, `${route.depart} → ${route.arrivee}`),
-        h('p', {}, `Une seule route, d’un bout à l’autre, à travers ${Object.keys(bio).length} types de paysage. On y rencontre surtout : ${Object.entries(bio).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k.toLowerCase()} (${p(v / tot)} %)`).join(', ')}.`),
+        h('p', {}, h('b', {}, `${route.caractere.nom}. `), route.caractere.dit), h('p', {}, `Une seule route, d’un bout à l’autre, à travers ${Object.keys(bio).length} types de paysage. On y rencontre surtout : ${Object.entries(bio).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k.toLowerCase()} (${p(v / tot)} %)`).join(', ')}.`),
         h('div.chiffres', {}, ...[[`${nb(route.total / 1000)} km`, 'de A à B'], [String(route.bivouacs.length + 1), 'étapes'], [`${nb(deniv)} m`, 'de montée'], [nb(S.reduce((t, q) => t + q.virages, 0)), 'virages serrés']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span.muet', {}, b)))),
         avant() && h('p', {}, h('button.fort', { onclick: () => app.aller('preparer') }, 'Préparer ma course'))),
       h('div.panneau', {}, h('h3', {}, 'Types de sol'), camembert(moyenne(S), { taille: 116 }))),
@@ -58,7 +58,7 @@ export function vueParcours(el, app) {
           profil(route, q.s0, q.s1, { hauteur: 170, marqueurs: route.dangers.filter((d) => d.niveau === 3 && d.s >= q.s0 && d.s < q.s1).map((d) => ({ s: d.s, c: '#ff6257', w: 2 })) }), h('p.petit.muet', {}, 'Traits rouges : dangers majeurs.'),
           h('div.stats', { style: 'margin:14px 0' }, ...[[`${Math.round((q.s1 - q.s0) / 1000)} km`, 'distance'], [`${q.deniv} m`, 'de montée'], [`${q.dangers} dont ${q.dangers3} majeurs`, 'dangers'], [String(q.virages), 'virages serrés']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b)))),
           traits(route, q), h('h3', {}, `Météo vers ${vers(m.hp)}`), h('p', {}, `${phrase(m)}, ${mot('temperature', m.temp)} (${m.temp} °C), ${m.nuit ? 'de nuit' : 'de jour'}. Prévision ${mot('confiance', m.confiance)}.`),
-          h('h3', {}, 'L’avis du copilote'), h('ul', { style: 'padding-left:20px;margin:8px 0' }, ...conseils(q, m).map((c) => h('li', {}, c))), h('button', { onclick: () => app.reglerSecteur(sel) }, avant() ? 'Régler ce secteur dans mon plan' : 'Voir ce secteur dans ma stratégie')),
+          h('h3', {}, 'Les notes du copilote'), h('ul', { style: 'padding-left:20px;margin:8px 0' }, ...conseils(q, m).map((c) => h('li', {}, c))), h('button', { onclick: () => app.reglerSecteur(sel) }, avant() ? 'Régler ce secteur dans mon plan' : 'Voir ce secteur dans ma stratégie')),
         h('div', {}, h('div.rang', { style: 'margin-bottom:10px' }, h('h3', {}, 'Roadbook'), h('div.segment.pousse', {}, ...[[1, 'Essentiel'], [0, 'Complet'], [2, 'Dangers']].map(([n, t]) => h('button', { 'aria-pressed': niveau === n, onclick: () => { niveau = n; detailler(); } }, t)))),
           h('div.tablewrap', {}, h('ol.notes', {}, ...notes.slice(0, 400).map((n) => h(`li.n${n.niveau}`, {}, h('b', {}, `km ${(n.s / 1000).toFixed(1).replace('.', ',')}`), icone(n), h('span', {}, n.txt), h('span.muet.petit', {}, n.type === 'virage' ? `rayon ${Math.round(n.r)} m` : n.type === 'danger' ? ['', 'prudence', 'ralentir', 'très dangereux'][n.niveau] : '')))))))
     );

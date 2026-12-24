@@ -11,6 +11,7 @@ import { iconeMeteo, nomTemps, bandeMeteo, phrase } from './meteo.js';
 import { previsions } from './secteur.js';
 import { boutonsAllure } from './graphes.js';
 import { creerGps } from './gps.js';
+import { cartesDilemmes, cleDilemmes, enAttente } from './dilemmes.js';
 
 const OPS = Object.fromEntries(Object.entries(INCIDENTS).map(([k, x]) => [k, x.nom]));
 const CAMS = [['auto', 'Réalisation TV'], ['heli', 'Hélico'], ['suivi', 'Poursuite'], ['bord', 'Bord de piste'], ['capot', 'Embarquée'], ['libre', 'Libre']];
@@ -22,7 +23,7 @@ export function vueDirect(el, app) {
   const gps = creerGps(el, app), v = (id) => app.meta.cars[id];
 
   function dessinerCams() {
-    cams.replaceChildren(...[h('select', { 'aria-label': 'Caméra', onchange: (e) => { if (tele) tele.mode = e.target.value; } }, CAMS.map(([k, n]) => h('option', { value: k, selected: (tele?.mode ?? 'auto') === k }, n))), ...CAMS.map(([k, n]) => h('button.cam', { 'aria-pressed': (tele?.mode ?? 'auto') === k, onclick: () => { if (tele) tele.mode = k; dessinerCams(); } }, n)), app.meta.monId !== null && h('button', { 'aria-pressed': cible === app.meta.monId && manuel, onclick: () => suivre(app.meta.monId) }, 'Ma voiture'), h('button', { 'aria-pressed': !!tele?.son, onclick: () => { tele?.basculerSon(); dessinerCams(); } }, tele?.son ? 'Son actif' : 'Son coupé'), app.meta.monId !== null && h('button.bascule', { onclick: () => { ouvert = !ouvert; stand.classList.toggle('ouvert', ouvert); } }, 'Mon équipe')].filter(Boolean));
+    cams.replaceChildren(...[h('select', { 'aria-label': 'Caméra', onchange: (e) => { if (tele) tele.mode = e.target.value; } }, CAMS.map(([k, n]) => h('option', { value: k, selected: (tele?.mode ?? 'auto') === k }, n))), ...CAMS.map(([k, n]) => h('button.cam', { 'aria-pressed': (tele?.mode ?? 'auto') === k, onclick: () => { if (tele) tele.mode = k; dessinerCams(); } }, n)), app.meta.monId !== null && h('button', { 'aria-pressed': cible === app.meta.monId && manuel, onclick: () => suivre(app.meta.monId) }, 'Ma voiture'), h('button', { 'aria-pressed': !!tele?.son, onclick: () => { tele?.basculerSon(); dessinerCams(); } }, tele?.son ? 'Son actif' : 'Son coupé'), app.meta.monId !== null && h('button.bascule', { onclick: () => { ouvert = !ouvert; stand.classList.toggle('ouvert', ouvert); } }, enAttente(app) ? 'Mon équipe : décision' : 'Mon équipe')].filter(Boolean));
   }
   function suivre(id) { if (manuel && cible === id) { manuel = false; } else { manuel = true; cible = id; } if (tele) tele.cible = manuel ? cible : null; dessinerTour(); dessinerCams(); }
   // Deux lectures du classement : au temps de course (départs décalés compensés) ou écart réel avec la voiture de devant
@@ -65,16 +66,23 @@ export function vueDirect(el, app) {
   }
 
   // ---- Stand ----
-  let fEquipe = null, chat = null, cleCmd = ''; const J = {}, zInfos = h('div'), zCmd = h('div'), zJournal = h('div');
-  stand.append(zInfos, zCmd, zJournal);
+  let fEquipe = null, chat = null, cleCmd = ''; let cleD = ''; const J = {}, zDil = h('div.dilemmes'), zInfos = h('div'), zCmd = h('div'), zJournal = h('div');
+  stand.append(zDil, zInfos, zCmd, zJournal);
   const mT = {};
   /** Le réservoir suffit-il jusqu'au prochain bivouac (ou l'arrivée) ? */
   function autonomie(m, f, b) { const plan = app.meta.plan ?? app.meta.inscription?.plan, l = plan ? M.besoinEssence(app.route, plan, f, m.s, b?.s ?? app.route.total) : 0; return l ? echelle('autonomie', m.e.fuel / Math.max(1, l), { nom: 'Carburant', aide: `${Math.round(m.e.fuel)} L restants. Comparé au besoin jusqu’${b ? 'au prochain bivouac' : 'à l’arrivée'}.` }) : echelle('carburant', m.e.fuel / f.res); }
   /** Temps qu'il fait, puis ce que le ciel réserve aux prochains secteurs. */
   function devant(m, k) {
-    const S = app.route.secteurs, ici = temps(meteo(app.route, m.s, app.heureCourse(), mT)), nuit = mT.nuit > 0.5, L = S.slice(k + 1, k + 5).map((q) => ({ q, p: previsions(app, q) })), b = bulletin(app.route, (i) => previsions(app, S[i]), app.heureCourse(), k + 1)[0];
+    const S = app.route.secteurs, ici = temps(meteo(app.route, m.s, app.heureCourse(), mT)), nuit = mT.nuit > 0.5, L = S.slice(k + 1, k + 5).map((q) => ({ q, p: previsions(app, q) })), b = bulletin(app.route, (i) => previsions(app, S[i]), k + 1)[0];
     return [h('h3', {}, 'Météo'), h('p.rang.meteo-ici', {}, iconeMeteo(ici, nuit), `${nomTemps(ici, nuit)}, ${mot('temperature', mT.temp)}${mT.humide > 0.35 && ici.id !== 'mouille' ? ', sol mouillé' : ''}`), L.length > 0 && bandeMeteo(L.map(({ q, p }) => ({ titre: vers(p.hp), T: p.T, nuit: p.nuit, texte: p.T.gene ? p.T.nom : mot('temperature', p.temp), aide: `Secteur ${q.i + 1}, ${q.nom}\n${phrase(p)}\nPrévision ${mot('confiance', p.confiance)}` }))),
       h('p.petit.muet', {}, b ? `Prochain mauvais temps : ${b.T.nom.toLowerCase()} ${mot('pluie', b.risque)} vers ${vers(b.hp)}, secteur ${b.i0 + 1}.` : 'Aucun mauvais temps annoncé d’ici l’arrivée.')].filter(Boolean);
+  }
+  /** Concurrents juste devant et juste derrière au chrono : écart, évolution récente, situation. C'est contre eux que se jouent les choix. */
+  const passe = []; app.on('live', () => { const L = app.live; if (L.T - (passe.at(-1)?.T ?? -1e9) < 60 && L.T >= (passe.at(-1)?.T ?? 0)) return; if (L.T < (passe.at(-1)?.T ?? 0)) passe.length = 0; passe.push({ T: L.T, e: new Map(L.cl.map((r) => [r.id, r.e])) }); while (passe.length > 16) passe.shift(); });
+  function rivaux() {
+    const L = app.live, id = app.meta.monId, k = L?.cl.findIndex((r) => r.id === id) ?? -1; if (k < 0 || L.cl[k].e === null || app.moi.etat === 'attente') return []; const moi = L.cl[k], av = passe[0], M0 = av?.e.get(id);
+    const ligne = (r) => { const d = r.e - moi.e, d0 = av && av.e.get(r.id) !== null && M0 !== null && L.T - av.T > 300 ? av.e.get(r.id) - M0 : null, v0 = d0 === null ? 0 : Math.abs(d) - Math.abs(d0), sens = r.fin ? '' : d0 === null || Math.abs(v0) < 20 ? 'écart stable' : v0 < 0 ? 'se rapproche' : 's’éloigne'; return h('li', {}, h('i', { style: `background:${v(r.id).couleur}` }), h('span', {}, h('b', {}, v(r.id).nom), h('span.muet.petit', {}, ` ${v(r.id).modele}, ${r.fin ? 'arrivé' : r.et === 2 ? OPS[r.op].toLowerCase() : `pneus ${PNEUS[r.pn].nom.toLowerCase()}`}`)), h('span.petit', {}, `${Math.abs(d) < 60 ? 'moins d’une minute' : minutes(Math.abs(d))} ${d < 0 ? 'devant' : 'derrière'}${sens ? `, ${sens}` : ''}`)); };
+    return [h('h3', {}, `Rivaux proches, tu es ${k ? `${k + 1}e` : 'en tête'}`), h('ul.rivaux', {}, L.cl.slice(Math.max(0, k - 2), k + 3).filter((r) => r.id !== id && r.e !== null).map(ligne))];
   }
   /** Risque de faute du moment, avec ce qui l'augmente. */
   function risque(f, m) {
@@ -92,6 +100,7 @@ export function vueDirect(el, app) {
       h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} `), ...devant(m, k),
       autonomie(m, f, prochain), echelle('usure', e.usure, { nom: `Pneus ${PNEUS[e.pneu].nom}`, aide: 'Usés, ils glissent et crèvent davantage.' }), echelle('fatigue', e.fatigue, { nom: 'Pilote', aide: 'Un pilote fatigué est plus lent et fait des fautes.' }), risque(f, m),
       ...M.ORGANES.map((o) => echelle('degats', e.dmg[o.id], { nom: o.nom.split(' ')[0], aide: `${o.nom}. Effet des dégâts : ${o.effet}.` })), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
+    zInfos.append(...rivaux()); const cd = cleDilemmes(app); if (cd !== cleD) { cleD = cd; zDil.replaceChildren(...cartesDilemmes(app)); }
     zJournal.replaceChildren(h('h3', {}, 'Journal de bord'), J.el); if (!chat.isConnected) stand.append(h('div', { style: 'margin-top:12px' }, chat)); J.el.scrollTop = jy;
     const cle = JSON.stringify([m.al, m.ordre, arretOk, m.demande, duree_, m.etat === 'fini']); if (cle === cleCmd) return; cleCmd = cle;
     zCmd.replaceChildren(h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')),

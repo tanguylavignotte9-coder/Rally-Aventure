@@ -15,6 +15,9 @@ export const COURSE = {
 /** Roues de secours embarquées et trains de pneus en réserve. */
 export const RESERVE = { secoursMax: 3, secoursCout: 8, secoursKg: 24, trainCout: 14, trainsMax: 12 }; // k€ et kg par roue, k€ par train
 
+/** Poids de l'essence, en kg par litre : un plein se traîne, un réservoir vide aussi se paie. */
+export const KG_LITRE = 0.75;
+
 /** Arrêts au bord du chemin, en secondes. « alea » : part tirée au hasard. */
 export const INCIDENTS = {
   crevaison: { nom: 'Crevaison', base: 200 },
@@ -23,18 +26,19 @@ export const INCIDENTS = {
   panne: { nom: 'Panne sèche', base: 2700, litres: 80 },
   erreur: { nom: 'Demi-tour', base: 90, alea: 300 },
   enlise: { nom: 'Planté', base: 140, alea: 190 },
+  avarie: { nom: 'Répare une avarie', base: 800, cible: 0.25 },
   repos: { nom: 'Pause', base: 1200 },
   bivouac: { nom: 'Bivouac' },
 };
 export const VARIATION = { min: 0.85, alea: 0.3 }; // une réparation dure de 85 à 115 % du temps prévu
 
 /** Service au bivouac, en secondes. */
-export const SERVICE = { base: 90, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
+export const SERVICE = { base: 240, avarie: 420, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
 /** Repos : min pour que la fatigue soit divisée par e, et durées choisies par la consigne automatique. */
 export const REPOS = { constante: 45, court: 15, normal: 35, long: 50 };
 
 /** Consignes automatiques : valeur de départ et bornes, en %. meteo : crans d'allure en moins par mauvais temps ; pari : pneus choisis pour quel temps. */
-export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90, meteo: 0, pari: 'prevision' };
+export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90, meteo: 0, pari: 'prevision', avarie: 'equipage', poussiere: 'suivre' };
 /** Crans proposés aux joueurs pour chaque consigne : valeur en %, nom. */
 export const CRANS = {
   pneus: [[50, 'Tôt'], [65, 'Normal'], [75, 'Tard'], [90, 'Très tard']],
@@ -46,6 +50,29 @@ export const PARIS = { sec: 'Parier sur le sec', prevision: 'Suivre la prévisio
 export const BORNES = { pneus: [20, 100], reparer: [10, 100], repos: [20, 100], urgence: [60, 100] };
 /** Secondes à suivre de près avant que la voiture de devant se range. */
 export const CEDER = { fairplay: 14, defendre: 100 };
+
+/**
+ * Avaries : une pièce lâche sans prévenir. Leur fréquence dépend de la voiture et du chemin (`tauxAvaries`), leur gravité est cachée : l'équipage n'en
+ * donne qu'un avis. pente : dégâts par heure d'une avarie moyenne ; etalement et flou : dispersion de la gravité, et de l'avis de l'équipage ;
+ * menage : part des dégâts qui reste en roulant doucement ; cout : temps perdu en moyenne, pour l'estimation (part fixe, part de réparation).
+ */
+export const AVARIES = { frequence: 0.85, pente: 0.17, etalement: 0.85, flou: 0.6, menage: 0.5, avis: [0.6, 1.6], cout: [420, 0.45] };
+/** Avis de l'équipage sur une avarie, du moins au plus inquiétant, avec la gravité moyenne qu'il cache. */
+export const AVIS = [{ nom: 'sans doute bénin', g: 0.55 }, { nom: 'difficile à dire', g: 1.15 }, { nom: 'inquiétant', g: 2.3 }];
+
+/**
+ * Dilemmes. delai : secondes de course pour répondre avant que la consigne décide ; rival : mètres en deçà desquels un concurrent compte ;
+ * annonce : distance à laquelle on parle du bivouac ; poussiere : densité et durée avant de poser la question, puis silence ; effet : durée d'une attaque ou d'un relâchement.
+ */
+export const DILEMMES = { delai: { avarie: 240, poussiere: 90 }, rival: 9000, annonce: 14000, poussiere: { dens: 0.2, duree: 50, silence: 2700 }, effet: { attaquer: 480, relacher: 150 } };
+/** Consignes appliquées quand le joueur ne répond pas. */
+export const CONSIGNES = {
+  avarie: { equipage: 'Laisser l’équipage juger', reparer: 'Réparer tout de suite', menager: 'Rouler doucement', risquer: 'Garder le rythme' },
+  poussiere: { suivre: 'Rester derrière', attaquer: 'Tenter de passer', relacher: 'Laisser filer' },
+};
+
+/** Bifurcations : ouvrir la piste est difficile, suivre des traces aide. Facteurs sur le risque d'erreur ; voitures : nombre de passages qui donnent de belles traces. */
+export const TRACES = { ouvreur: 1.6, suivi: 0.6, voitures: 5 };
 
 /** Jour et nuit, heures locales. */
 export const SOLEIL = { lever: 6, coucher: 20 };
@@ -90,7 +117,7 @@ export const PRUDENCE = { prudent: [0.0364, 0.091], equilibre: [0.0455, 0.109], 
  * Fourchette autour du temps estimé. sortie, crevaison, erreur : secondes d'écart qu'un incident peut causer ; chance : part du temps total qui
  * échappe au calcul (trafic, trajectoires) ; meteo : même chose quand le temps est mal connu ; bas et haut : écarts affichés de chaque côté.
  */
-export const FOURCHETTE = { sortie: 240, crevaison: 420, erreur: 200, chance: 0.02, meteo: 0.12, bas: 1, haut: 1.4 };
+export const FOURCHETTE = { sortie: 240, crevaison: 420, erreur: 200, avarie: 700, chance: 0.02, meteo: 0.12, bas: 1, haut: 1.4 };
 
 /** Coût d'une sortie dans le talus : dégâts, et roue abîmée. Croît avec la vitesse du choc. */
 export const TALUS = { degats: 0.009, exposant: 1.6, crevaison: 7, temps: 25, choc: 5 }; // crevaison : m/s de choc qui percent un pneu à peu près deux fois sur trois ; temps (s) et choc (m/s) : moyennes constatées, pour l'estimation

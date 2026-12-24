@@ -2,16 +2,16 @@
 import { clamp } from './rng.js';
 import { RESERVE } from './regles.js';
 
-export const BUDGET = 740;
+export const BUDGET = 640;
 
 export const VEHICULES = [
-  { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1090, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.12, res: 170, conso: 0.96, robust: 0.9, larg: 1.75,
+  { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1010, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.09, res: 130, conso: 0.96, robust: 0.9, larg: 1.75,
     desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
-  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 272, masse: 1530, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.17, res: 320, conso: 1.04, robust: 1, larg: 2.05,
+  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 256, masse: 1460, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.13, res: 225, conso: 1.04, robust: 1, larg: 2.05,
     desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses'], moins: ['Motricité en côte, sable et boue'] },
-  { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 370, kw: 268, masse: 1840, cda: 1.3, vmax: 46, mot: 4, emp: 2.8, travel: 1, res: 340, conso: 1.08, robust: 1.08, larg: 2.0,
+  { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 360, kw: 284, masse: 1660, cda: 1.3, vmax: 47, mot: 4, emp: 2.8, travel: 1.02, res: 250, conso: 1.08, robust: 1.08, larg: 2.0,
     desc: 'Le choix polyvalent : à l’aise partout, sans point faible. Idéal pour débuter.', plus: ['Polyvalent', 'Bonne motricité'], moins: ['Aucun domaine où il domine'] },
-  { id: 'harmattan', nom: 'Harmattan', type: 'Pick-up V8', cout: 410, kw: 305, masse: 2030, cda: 1.45, vmax: 47, mot: 4, emp: 3.0, travel: 1.03, res: 430, conso: 1.2, robust: 1.28, larg: 2.1,
+  { id: 'harmattan', nom: 'Harmattan', type: 'Pick-up V8', cout: 390, kw: 312, masse: 1880, cda: 1.45, vmax: 47, mot: 4, emp: 3.0, travel: 1.01, res: 320, conso: 1.2, robust: 1.28, larg: 2.1,
     desc: 'Puissant et increvable, mais lourd et gourmand. Fait pour attaquer longtemps.', plus: ['Puissance', 'Très robuste'], moins: ['Lourd dans les virages', 'Consommation'] },
 ];
 
@@ -21,32 +21,33 @@ const EFFETS = { kw: 'puissance', usure: 'usure du moteur', conso: 'consommation
 /** Effets chiffrés d'une option, prêts à afficher. */
 export function effets(o) {
   const l = []; for (const k in EFFETS) { const p = Math.round(((o[k] ?? 1) - 1) * 1000) / 10; if (p) l.push(`${EFFETS[k]} ${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`); }
-  if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.kg) l.push(`+${o.kg} kg`);
+  if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.brume && o.brume !== 1) l.push(`gêne du brouillard ${o.brume > 1 ? '+' : '−'}${Math.round(Math.abs(o.brume - 1) * 100)} %`); if (o.kg) l.push(`+${o.kg} kg`);
   return l.join(', ');
 }
+// Chaque option forte a un défaut : aucune n'est bonne sur tous les parcours (vérifié par `npm run meta`).
 export const OPTIONS = {
   moteur: { nom: 'Préparation moteur', choix: [
-    opt('fiable', 'Endurance', 0, 'Moins puissant, mais dure plus longtemps.', { kw: 0.91, usure: 0.75, conso: 0.96 }),
-    opt('standard', 'Standard', 15, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
-    opt('course', 'Course', 40, 'Plus puissant, mais s’use plus vite et boit davantage.', { kw: 1.13, usure: 1.35, conso: 1.07 }) ] },
+    opt('fiable', 'Endurance', 0, 'Moins puissant, mais sobre et rarement en panne.', { kw: 0.8, usure: 0.85, conso: 0.95 }),
+    opt('standard', 'Standard', 25, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
+    opt('course', 'Course', 50, 'Très puissant. Boit davantage, chauffe et tombe plus souvent en panne.', { kw: 1.28, usure: 1.25, conso: 1.06 }) ] },
   suspension: { nom: 'Suspension', choix: [
-    opt('route', 'Ferme', 20, 'Plus d’adhérence en virage, mais tape sur les chemins cassants.', { travel: 0.92, grip: 1.035 }),
-    opt('mixte', 'Mixte', 40, 'Compromis.', { travel: 1, grip: 1 }),
-    opt('raid', 'Grand raid', 100, 'Avale les trous et protège la mécanique. Un peu molle en virage.', { travel: 1.13, grip: 0.985 }) ] },
+    opt('route', 'Ferme', 40, 'Précise en virage. Tape dès que le chemin se dégrade.', { travel: 0.95, grip: 1.05 }),
+    opt('mixte', 'Mixte', 25, 'Entre les deux.', { travel: 1, grip: 1 }),
+    opt('raid', 'Grand raid', 65, 'Avale les trous, mais lourde et molle en virage.', { travel: 1.07, grip: 0.965, kg: 60 }) ] },
   protection: { nom: 'Protections', choix: [
-    opt('legere', 'Légères', 0, 'Aucun poids en plus.', { kg: 0, robust: 1 }),
-    opt('blindee', 'Renforcées', 25, 'Réduit nettement les dégâts des chocs.', { kg: 60, robust: 1.5 }) ] },
+    opt('legere', 'Légères', 0, 'Aucun poids en plus, mais chaque choc se paie.', { kg: 0, robust: 1 }),
+    opt('blindee', 'Renforcées', 35, 'Encaisse les chocs et les pierres. Lourd.', { kg: 145, robust: 1.42 }) ] },
   reservoir: { nom: 'Réservoir', choix: [
     opt('court', 'Standard', 0, 'Capacité d’origine.', { res: 1, kg: 0 }),
-    opt('long', 'Longue distance', 20, 'Permet de sauter un bivouac.', { res: 1.35, kg: 25 }) ] },
+    opt('long', 'Longue distance', 20, 'Permet de sauter un bivouac, au prix d’une voiture alourdie quand il est plein.', { res: 1.5, kg: 45 }) ] },
   phares: { nom: 'Éclairage', choix: [
-    opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 27 }),
-    opt('rampe', 'Rampe LED', 40, 'Rouler correctement la nuit.', { nuit: 33 }),
-    opt('laser', 'Laser longue portée', 95, 'La nuit ne ralentit presque plus.', { nuit: 41 }) ] },
+    opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 28, brume: 1 }),
+    opt('large', 'Large faisceau', 45, 'Éclaire bas et large : perce le brouillard, mais porte moins loin.', { nuit: 31, brume: 0.5 }),
+    opt('laser', 'Longue portée', 78, 'Voit très loin par nuit claire. Éblouit dans le brouillard et la poussière.', { nuit: 41, brume: 1.25 }) ] },
   pieces: { nom: 'Pièces embarquées', choix: [
-    opt('mini', 'Trousse légère', 0, 'Réparations en bord de route très lentes.', { rep: 0.6, kg: 0 }),
-    opt('kit', 'Kit raid', 20, 'Réparations correctes en bord de route.', { rep: 1, kg: 35 }),
-    opt('atelier', 'Atelier mobile', 45, 'Réparations rapides partout.', { rep: 1.5, kg: 80 }) ] },
+    opt('mini', 'Trousse légère', 0, 'Rien en trop, mais les réparations en route s’éternisent.', { rep: 0.85, kg: 0 }),
+    opt('kit', 'Kit raid', 20, 'De quoi se dépanner.', { rep: 1, kg: 45 }),
+    opt('atelier', 'Atelier mobile', 55, 'Répare vite partout. Pèse lourd toute la course.', { rep: 1.3, kg: 150 }) ] },
 };
 
 // Coefficients par surface : sable, gravier, roche, terre, terre dure, goudron
@@ -61,7 +62,7 @@ export const iPneu = (id) => Math.max(0, PNEUS.findIndex((p) => p.id === id));
 export const CLES_OPTIONS = Object.keys(OPTIONS);
 const find = (l, id) => l.find((e) => e.id === id) ?? l[0];
 
-export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'raid', protection: 'blindee', reservoir: 'court', phares: 'rampe', pieces: 'kit', secours: 2, pneuDepart: 'mixte', stock: { sable: 1, mixte: 4, dur: 2, boue: 0 } };
+export const SETUP_DEFAUT = { vehicule: 'atlas', moteur: 'standard', suspension: 'mixte', protection: 'legere', reservoir: 'court', phares: 'large', pieces: 'kit', secours: 2, pneuDepart: 'mixte', stock: { sable: 1, mixte: 4, dur: 2, boue: 0 } };
 
 export function nettoyerSetup(x = {}) {
   const o = {}, d = SETUP_DEFAUT, id = (l, v, def) => (l.some((e) => e.id === v) ? v : def);
@@ -83,13 +84,13 @@ export function coutSetup(s) {
 export function fiche(setup) {
   const v = find(VEHICULES, setup.vehicule), o = {};
   for (const k of CLES_OPTIONS) o[k] = find(OPTIONS[k].choix, setup[k]);
+  const masse = v.masse + 170 + (o.suspension.kg ?? 0) + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * RESERVE.secoursKg;
   return {
-    v, type: v.id,
-    kw: v.kw * o.moteur.kw, masse: v.masse + 170 + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * RESERVE.secoursKg,
+    v, type: v.id, kw: v.kw * o.moteur.kw, masse, appui: (1950 / masse) ** 0.06, // une voiture lourde demande plus à ses pneus en virage
     cda: v.cda, vmax: v.vmax, mot: v.mot, L: v.emp, a: v.emp * (v.mot === 2 ? 0.56 : 0.5), h: 0.72, larg: v.larg, long: v.emp + 1.35,
     travel: v.travel * o.suspension.travel, grip: o.suspension.grip,
     res: Math.round(v.res * o.reservoir.res), conso: v.conso * o.moteur.conso,
     robust: v.robust, chocs: v.robust * o.protection.robust, usMoteur: o.moteur.usure,
-    nuit: o.phares.nuit, rep: o.pieces.rep, secours: setup.secours,
+    nuit: o.phares.nuit, brume: o.phares.brume, rep: o.pieces.rep, secours: setup.secours,
   };
 }

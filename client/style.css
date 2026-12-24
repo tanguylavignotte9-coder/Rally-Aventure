@@ -163,11 +163,15 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .bulletin{list-style:none;margin:10px 0 14px;padding:0;display:grid}.bulletin li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 0;border-top:1px solid var(--trait)}.bulletin p{margin:2px 0 0}button.petit{font-size:13px;min-height:34px;padding:4px 10px}
 .bande-meteo{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;text-align:center;font-size:12px}.bande-meteo li{background:var(--panneau2);border-radius:6px;padding:6px 2px;display:grid;justify-items:center;gap:2px}
 .meteo-ici{gap:8px}.ciel svg{vertical-align:-4px}.synthe .ciel svg{vertical-align:-3px}
-/* Relecture du plan */
+/* Lecture du plan */
 .revue{margin:26px 0}.revue h3{margin:18px 0 8px}.revue h4{margin:0;font-family:var(--titre);font-size:18px}.points{display:grid;gap:10px}
-.point{display:grid;gap:10px;background:var(--panneau2);border-radius:var(--r);padding:14px}.point p{margin:4px 0 0}.verdict{font-size:13px}.gaffe .verdict{color:var(--grave)}.mieux .verdict{color:var(--or)}.prudence .verdict{color:var(--encre2)}
+.point{display:grid;gap:10px;background:var(--panneau2);border-radius:var(--r);padding:14px}.point p{margin:4px 0 0}.verdict{font-size:13px}.danger .verdict{color:var(--grave)}.surveiller .verdict{color:var(--or)}.savoir .verdict{color:var(--encre2)}
 .remede{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;font-size:14.5px}.balance{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13.5px}.balance .crans{margin-right:7px}
-.familles{display:grid;gap:18px}.familles p{margin:0 0 4px}.conseil{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--trait);font-size:14.5px}
-@media (max-width:760px){.bulletin li{grid-template-columns:30px minmax(0,1fr)}.bulletin li>.rang{grid-column:2}.conseil{grid-template-columns:minmax(0,1fr) auto}.conseil .balance{grid-column:1/-1;grid-row:2}.segment:has(button:nth-child(3)){flex-wrap:wrap}}
+/* Dilemmes et rivaux */
+.dilemmes{display:grid;gap:12px}.dilemmes:not(:empty){margin:0 0 18px}.dilemme{background:var(--panneau2);border:2px solid var(--or);border-radius:var(--r);padding:14px}.dilemme.tranche{border-color:var(--trait)}.dilemme h4{margin:0;font-family:var(--titre);font-size:20px}.dilemme p{margin:6px 0 10px;font-size:14.5px}.dilemme p:last-child{margin:10px 0 0;font-size:13px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.option{display:grid;align-content:start;gap:4px;text-align:left;padding:11px 12px;line-height:1.35;font-size:14px;height:auto;white-space:normal}.option[aria-pressed=true]{border-color:var(--or);box-shadow:inset 0 0 0 1px var(--or)}.option .pour::before{content:'+ ';color:#4fc38a;font-weight:800}.option .contre::before{content:'− ';color:var(--grave);font-weight:800}.stand .options{grid-template-columns:1fr}
+.rivaux{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:7px;font-size:14px}.rivaux li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:2px 8px;align-items:center}.rivaux i{width:12px;height:12px;border-radius:3px}.rivaux li>span:last-child{grid-column:2;color:var(--encre2)}
+.pastille{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--or);margin-left:7px;vertical-align:2px}
+@media (max-width:760px){.bulletin li{grid-template-columns:30px minmax(0,1fr)}.bulletin li>.rang{grid-column:2}.segment:has(button:nth-child(3)){flex-wrap:wrap}}
 .frise+.panneau{margin:14px 0 26px}
 .parcours .duo .niveaux{margin:14px 0}.parcours .duo h3{margin-top:18px}.parcours .duo>div>h3:first-child{margin-top:0}

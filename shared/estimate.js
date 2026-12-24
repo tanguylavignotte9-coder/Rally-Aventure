@@ -4,11 +4,13 @@ import { STEP, racingLine } from './route.js';
 import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
-import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE } from './regles.js';
+import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES } from './regles.js';
 
 const G = M.G;
 /** Part des virages risqués où une erreur trop optimiste finit vraiment dehors (constatée en course). */
 const PART_SORTIE = 0.07;
+/** En moyenne, on roule derrière quelques voitures. */
+const TRACE_MOYENNE = (TRACES.ouvreur + 3 * TRACES.suivi) / 4;
 /** Écart moyen constaté entre ce calcul et la conduite réelle (fautes, trafic, trajectoire imparfaite). */
 export const CALAGE = 1.02;
 
@@ -17,13 +19,13 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
   const e = etat ? structuredClone(etat) : M.etatInitial(f, setup);
   const { KL, RO, SF, GR, KV, N } = route, st = 2, ds = st * STEP;
   const secteurs = [], arrets = [], alertes = [];
-  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
+  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
   const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), c = {}, now = maintenant ?? heureDepart;
   // Comme en course : au seuil d'urgence, l'équipage répare au bord du chemin
   const seuil = Math.min(0.985, Math.max(0.6, plan.regles.urgence / 100));
   const secourir = (q) => {
     const o = M.ORGANES.reduce((a, x) => (e.dmg[x.id] > e.dmg[a.id] ? x : a)); if (e.dmg[o.id] < seuil) return 0;
-    const d = M.dureeIncident('mecanique', f, { dmg: e.dmg }) + 25; for (const x of M.ORGANES) e.dmg[x.id] = Math.min(e.dmg[x.id], INCIDENTS.mecanique.cible);
+    const d = M.dureeIncident('mecanique', f, { dmg: e.dmg }) + 25; for (const x of M.ORGANES) e.dmg[x.id] = Math.min(e.dmg[x.id], INCIDENTS.mecanique.cible); e.avarie = null;
     pannes++; alertes.push({ type: 'casse', i: q.i, nom: o.nom }); return d;
   };
   for (const q of route.secteurs) {
@@ -40,7 +42,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
     }
     const { pr } = plan.secteurs[q.i]; let al = plan.secteurs[q.i].al, A;
     const a = Math.floor(Math.max(q.s0, s0) / ds), z = Math.min(Math.floor(q.s1 / ds), Math.floor((N - 1) / st)), n = z - a, tDeb = t, avant = resume(e);
-    let vmoy = 0, pc = 0, uMax = 0, ps = 0, risque = 0, humide = 0, voile = 0;
+    let vmoy = 0, pc = 0, av = 0, uMax = 0, ps = 0, risque = 0, humide = 0, voile = 0;
     const blocs = 4; // la météo est actualisée quatre fois par secteur
     for (let bl = 0; bl < blocs; bl++) {
       const i0 = a + Math.floor((n * bl) / blocs), i1 = a + Math.floor((n * (bl + 1)) / blocs), h = heureDepart + t / 3600;
@@ -54,15 +56,15 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
       const muB = 0.55 * (A.grip / 0.77) * G;
       for (let i = i1 - i0 - 1; i >= 0; i--) { const w = Math.sqrt(VL[i + 1] ** 2 + 2 * muB * M.adherence(f, e, SF[(i0 + i) * st], pr, c.hum) * ds); if (w < VL[i]) VL[i] = w; }
       const pr0 = M.risqueSortie(f, e, al, c), pv = pr0 * PART_SORTIE, vs = Math.exp(M.marge(f, e, al) / 2); let elan = v; risque += pr0 / blocs;
-      for (let i = i0; i < i1; i++) {
+      const W = M.masse(f, e); for (let i = i0; i < i1; i++) {
         const j = i * st, si = SF[j], mu = M.adherence(f, e, si, pr, c.hum), rr = M.roulement(e, si, pr, c.hum, RO[j]);
-        const P = M.puissance(f, e) * A.gaz, res = f.masse * G * (rr + GR[j]) + 0.6 * f.cda * v * v;
-        const Fmax = Math.min(P / Math.max(v, 4), mu * f.masse * G * (f.mot === 4 ? 0.95 : 0.55));
+        const P = M.puissance(f, e) * A.gaz, res = W * G * (rr + GR[j]) + 0.6 * f.cda * v * v;
+        const Fmax = Math.min(P / Math.max(v, 4), mu * W * G * (f.mot === 4 ? 0.95 : 0.55));
         const cible = VL[i - i0 + 1];
-        let F = Fmax, v2 = v * v + (2 * ds * (F - res)) / f.masse;
-        if (v2 > cible * cible) { v2 = cible * cible; F = clamp((f.masse * (v2 - v * v)) / (2 * ds) + res, 0, Fmax); }
+        let F = Fmax, v2 = v * v + (2 * ds * (F - res)) / W;
+        if (v2 > cible * cible) { v2 = cible * cible; F = clamp((W * (v2 - v * v)) / (2 * ds) + res, 0, Fmax); }
         const vn = Math.sqrt(Math.max(v2, 4)), vm = (v + vn) / 2, dt = ds / vm, load = clamp((F * vm) / (M.puissance(f, e)), 0, 1);
-        const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * f.masse * G)), 0, 1);
+        const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * W * G)), 0, 1);
         M.user(f, e, al, pr, si, RO[j], c, vm, u, load, dt);
         pc += M.risqueCrevaison(e, al, pr, si, RO[j], vm) * ds;
         if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ type: 'seche', i: q.i }); }
@@ -72,21 +74,24 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
       }
     }
     // Temps perdu en moyenne aux bifurcations mal lues
-    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += M.risqueErreur(e.fatigue, c, g.diff);
+    let pn = 0; for (const g of route.nav) if (g.s >= Math.max(q.s0, s0) && g.s < q.s1) pn += TRACE_MOYENNE * M.risqueErreur(e.fatigue, c, g.diff);
     erreurs += pn; t += pn * (M.dureeIncident('erreur', f) + 20);
     // Coût moyen des sorties de route : temps, dégâts, roues abîmées
     const choc = (ps * TALUS.degats * (TALUS.choc - 1) ** TALUS.exposant) / f.chocs; e.dmg.suspension = Math.min(1, e.dmg.suspension + choc); e.dmg.chassis = Math.min(1, e.dmg.chassis + choc); e.dmg.refroid = Math.min(1, e.dmg.refroid + 0.35 * choc);
     t += ps * TALUS.temps; sorties += ps; pc += ps * (1 - Math.exp(-((TALUS.choc / TALUS.crevaison) ** 2)));
     // Plus de roue de secours : il faut réparer à la mèche, bien plus lentement
     let sans = 1, terme = Math.exp(-(roues + pc / 2)); for (let k = 0; k < f.secours; k++) { sans -= terme; terme *= (roues + pc / 2) / (k + 1); }
+    // Avaries : fréquence moyenne sur le secteur, coût moyen d'une avarie bien ou mal gérée
+    q.surf.forEach((p, si) => { if (p > 0.01) for (const x of M.tauxAvaries(f, e, al, q.rough, si, c)) av += (x * p * (t - tDeb)) / 3600; });
+    t += av * (AVARIES.cout[0] + AVARIES.cout[1] * M.dureeIncident('avarie', f)); avaries += av; if (e.avarie) M.aggraver(e, t - tDeb, al < 2);
     t += pc * (M.dureeIncident('crevaison', f) + 40 + Math.max(0, sans) * (M.dureeIncident('meche', f) - M.dureeIncident('crevaison', f))); roues += pc; crevaisons += pc;
     t += secourir(q);
     vmoy = (q.s1 - Math.max(q.s0, s0)) / (t - tDeb);
     secteurs.push({ i: q.i, tDeb, tFin: t, heure: (heureDepart + tDeb / 3600) % 24, vmoy, crev: pc, sorties: ps, risque: M.niveauRisque(risque), avant, apres: resume(e), nuit: c.nuit, al, humide, voile, temp: c.temp });
   }
   // Dispersion : chaque incident est rare et indépendant, leurs variances s'ajoutent ; s'y ajoutent la météo mal connue et la part de chance
-  const F = FOURCHETTE, ecart = Math.sqrt(sorties * F.sortie ** 2 + crevaisons * F.crevaison ** 2 + erreurs * F.erreur ** 2 + ((t - t0) * (F.chance + F.meteo * doute)) ** 2);
-  return { total: t, min: t - F.bas * ecart, max: t + F.haut * ecart, secteurs, arrets, crevaisons, sorties, erreurs, pannes, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
+  const F = FOURCHETTE, ecart = Math.sqrt(sorties * F.sortie ** 2 + crevaisons * F.crevaison ** 2 + erreurs * F.erreur ** 2 + avaries * F.avarie ** 2 + ((t - t0) * (F.chance + F.meteo * doute)) ** 2);
+  return { total: t, min: t - F.bas * ecart, max: t + F.haut * ecart, secteurs, arrets, crevaisons, sorties, erreurs, pannes, avaries, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
 }
 
 const _m = {};

@@ -14,7 +14,7 @@ export const ECHELLES = {
   rythme: { nom: 'Rythme', crans: [[-0.15, 'très lent'], [-0.05, 'lent'], [0.05, 'moyen'], [0.15, 'rapide'], [FIN, 'très rapide']] },
   gain: { nom: 'Temps gagné ou perdu', crans: [[120, 'à peine'], [480, 'un peu'], [1500, 'nettement'], [3600, 'beaucoup'], [FIN, 'énormément']] },
   danger: { nom: 'Risque en plus ou en moins', crans: [[0.35, 'à peine'], [1.2, 'un peu'], [3, 'nettement'], [7, 'beaucoup'], [FIN, 'énormément']] },
-  global: { nom: 'Risque du plan', crans: [[4, 'serein'], [8, 'mesuré'], [13, 'joueur'], [22, 'téméraire'], [FIN, 'insensé']] },
+  global: { nom: 'Risque du plan', crans: [[8, 'serein'], [13, 'mesuré'], [19, 'joueur'], [30, 'téméraire'], [FIN, 'insensé']] },
   crevaisons: { nom: 'Crevaisons', crans: [[1, 'rares'], [2.5, 'quelques-unes'], [5, 'fréquentes'], [FIN, 'à répétition']] },
   sorties: { nom: 'Fautes de pilotage', crans: [[2, 'rares'], [5, 'quelques-unes'], [9, 'fréquentes'], [FIN, 'à répétition']] },
 };

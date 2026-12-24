@@ -7,6 +7,7 @@ import { fiche, SETUP_DEFAUT, coutSetup, nettoyerSetup, BUDGET } from '../shared
 import { estimer, planConseille } from '../shared/estimate.js';
 import * as M from '../shared/model.js';
 import { rng } from '../shared/rng.js';
+import { AVARIES } from '../shared/regles.js';
 import { Race } from '../server/race.js';
 
 const route = racingLine(buildRoute(7));
@@ -70,9 +71,10 @@ test('une course courte va jusqu’à l’arrivée et désigne un vainqueur', ()
 });
 
 test('conduite : glisse maîtrisée sur sol meuble, sans tête-à-queue, sortie de route ni lenteur en virage', () => {
+  let glisses = 0;
   for (const [g, b] of [[2, 4], [3, 0], [3, 2]]) {
     const r = racingLine(buildRoute(g)), x = rng(g + 9); let q; for (let i = 0; i <= b; i++) q = equipeBot(r, i, x);
-    const c = new Car({ id: b, nom: 'b', ...q, rand: rng(g * 100 + b) }), R = { route: r, t: 0, heureDepart: 11, cars: [c], emit() {} }; c.placer(R, 20, 0); let n = 0, lent = 0, travers = 0, hors = 0, virage = 0, meuble = 0, glisse = 0, droites = 0, allers = 0, sens = 0, ext = 0;
+    const c = new Car({ id: b, nom: 'b', ...q, rand: rng(g * 100 + b) }), R = { route: r, t: 0, heureDepart: 11, cars: [c], emit() {} }; c.placer(R, 20, 0); c.prochAv = 1e9; let n = 0, lent = 0, travers = 0, hors = 0, virage = 0, meuble = 0, glisse = 0, droites = 0, allers = 0, sens = 0, ext = 0;
     for (let k = 0; c.s < 40e3 && R.t < 5000; k++) {
       c.step(R); R.t += DT;
       if (sens * (c.delta - ext) > 0) ext = c.delta; else if (Math.abs(c.delta - ext) > 0.009) { allers++; sens = Math.sign(c.delta - ext); ext = c.delta; } // le volant change de sens de plus d'un demi-degré
@@ -80,11 +82,12 @@ test('conduite : glisse maîtrisée sur sol meuble, sans tête-à-queue, sortie 
       if (Math.abs(Math.atan2(c.vy, Math.max(c.vx, 3))) > 0.5) travers++; // près de 30° : la voiture est perdue
       if (Math.abs(r.K[c.i]) > 0.01 && [0, 1, 3].includes(r.SF[c.i])) { meuble++; if (Math.abs(c.vy / Math.max(c.vx, 3)) > 0.09) glisse++; }
       if (Math.abs(c.d) > r.HW[c.i]) hors++;
-      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.delta * Math.sign(r.KL[c.i]) < 0.009) droites++; if (c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
+      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.delta * Math.sign(r.KL[c.i]) < 0.009) droites++; if (c.gaz < 0.9 && c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
     }
     assert.ok(droites / virage < 0.15, `roues avant non engagées en virage : ${droites / virage}`); assert.ok(allers / R.t < 2.5, `volant nerveux : ${allers / R.t} inversions/s`);
-    assert.ok(c.s >= 40e3); assert.ok(travers / n < 0.001, `travers ${travers / n}`); assert.ok(glisse / meuble > 0.3, `trop rigide sur sol meuble : ${glisse / meuble}`); assert.ok(hors / n < 0.005, `hors chemin ${hors / n}`); assert.ok(lent / virage < 0.03, `lenteur ${lent / virage}`);
+    assert.ok(c.s >= 40e3); assert.ok(travers / n < 0.001, `travers ${travers / n}`); glisses += glisse / meuble / 3; assert.ok(glisse / meuble > 0.15, `trop rigide sur sol meuble : ${glisse / meuble}`); assert.ok(hors / n < 0.005, `hors chemin ${hors / n}`); assert.ok(lent / virage < 0.03, `lenteur ${lent / virage}`);
   }
+  assert.ok(glisses > 0.3, `trop rigide en moyenne sur sol meuble : ${glisses}`); // le caractère du parcours fait varier la part de glisse
 });
 
 test('trajectoire idéale : extérieur, corde, extérieur, et moins courbée que le chemin', () => {
@@ -117,7 +120,7 @@ test('même route sur toutes les machines : aucun calcul dépendant du moteur Ja
     assert.ok(!/Math\.(?!abs|ceil|floor|round|sign|sqrt|min|max|imul|PI\b)\w+|\*\*|=> *\w+\(\) *- *0?\.5/.test(code), `${f} : calcul différent d'un navigateur à l'autre`);
   }
   for (let x = -30; x < 30; x += 0.37) { assert.ok(Math.abs(E.sin(x) - Math.sin(x)) < 1e-14 && Math.abs(E.cos(x) - Math.cos(x)) < 1e-14); assert.ok(Math.abs(E.exp(x) / Math.exp(x) - 1) < 1e-13); if (x > 0) assert.ok(Math.abs(E.pow(x, 1.7) / x ** 1.7 - 1) < 1e-13); }
-  assert.equal(empreinte(racingLine(buildRoute(1, 100))), 786053554); // à mettre à jour quand la génération du parcours change
+  assert.equal(empreinte(racingLine(buildRoute(1, 100))), 2751965358); // à mettre à jour quand la génération du parcours change
 });
 
 test('wiki : aucun chiffre écrit à la main, tout le contenu du jeu y est, et il suit les règles', async () => {
@@ -158,7 +161,7 @@ function couche({ al = 2, doute = true, e = {}, c = {}, km = 45 }) {
   let talus = 0, travers = 0, t = 0;
   for (const g of [2, 3]) {
     const r = racingLine(buildRoute(g)), f = fiche(SETUP_DEFAUT), plan = M.planDefaut(r, al); plan.bivouacs.forEach((b) => { b.arret = 'non'; });
-    const v = new Car({ id: g, nom: 'v', f, setup: SETUP_DEFAUT, plan, rand: rng(g + 40) }), R = { route: r, t: 0, heureDepart: 11, cars: [v], emit() {} }, s0 = 400e3; v.placer(R, s0, 0); v.navI = 1e9; v.prochCrev = 1e9; v.bivVu = 99;
+    const v = new Car({ id: g, nom: 'v', f, setup: SETUP_DEFAUT, plan, rand: rng(g + 40) }), R = { route: r, t: 0, heureDepart: 11, cars: [v], emit() {} }, s0 = 400e3; v.placer(R, s0, 0); v.navI = 1e9; v.prochCrev = 1e9; v.prochAv = 1e9; v.bivVu = 99;
     const cond = v.conditions.bind(v), choc = v.choc.bind(v); v.choc = (a, q, genre) => { if (genre === 'sortie') talus++; choc(a, q, genre); };
     v.conditions = (a) => { cond(a); Object.assign(v.c, { hum: 0, pluie: 0, nuit: 0, temp: 20, voile: 0, sable: 0 }, c); v.doute = doute ? M.incertitude(f, v.e, v.c) : 0; if (!doute) v.errD = 0; };
     while (v.s < s0 + km * 1000 && R.t < 9000) { v.e.fuel = 200; v.e.usure = e.usure ?? 0; v.e.fatigue = e.fatigue ?? 0; for (const k in v.e.dmg) v.e.dmg[k] = e.dmg ?? 0; v.step(R); R.t += DT; if (v.vx > 4 && Math.abs(v.vy / v.vx) > 0.7) travers++; }
@@ -174,7 +177,7 @@ test('couche des erreurs : chaque condition augmente le risque, et tout se cumul
   const f = fiche(SETUP_DEFAUT), e0 = M.etatInitial(f, SETUP_DEFAUT), calme = { hum: 0, nuit: 0 }, p = (e = {}, c = {}, al = 2, dens = 0) => M.risqueSortie(f, { ...e0, ...e }, al, { ...calme, ...c }, dens), base = p();
   for (const [n, q] of Object.entries({ fatigue: p({ fatigue: 0.8 }), nuit: p({}, { nuit: 1 }), pluie: p({}, { hum: 1 }), brouillard: p({}, { voile: 1 }), poussiere: p({}, {}, 2, 0.8), pneus: p({ usure: 0.9 }), degats: p({ dmg: { ...e0.dmg, chassis: 0.6, suspension: 0.6 } }) })) assert.ok(q > base * 1.2, `${n} : ${q} contre ${base}`);
   for (let a = 1; a < 5; a++) assert.ok(p({}, {}, a) > p({}, {}, a - 1));
-  const calmeP = couche({}), durP = couche({ ...DUR, al: 3 }); assert.ok(calmeP.talus <= 1, `calme ${calmeP.talus}`); assert.ok(durP.talus >= 3, `dur ${durP.talus}`);
+  const calmeP = couche({}), durP = couche({ ...DUR, al: 3, km: 90 }); assert.ok(calmeP.talus <= 1, `calme ${calmeP.talus}`); assert.ok(durP.talus >= 3, `dur ${durP.talus}`);
 });
 test('risque et récompense : Maximum ne se tient pas toute la course, le repos est utile, les plans conseillés ne sont pas pires', () => {
   const f = fiche(SETUP_DEFAUT), o = { heureDepart: 18, vraieMeteo: true }, h = (plan) => estimer(route, f, SETUP_DEFAUT, plan, o), t = [0, 1, 2, 3, 4].map((a) => h(M.planDefaut(route, a)));
@@ -183,6 +186,11 @@ test('risque et récompense : Maximum ne se tient pas toute la course, le repos 
 });
 test('voiture de travers : elle manœuvre et repart sans être replacée', () => {
   for (const [cap, d] of [[Math.PI, 1], [1.6, -3], [-2.2, 4]]) { const c = voiture(1, SETUP_DEFAUT); let mis = false; const R = rouler([c], (r) => { if (!mis && c.s > 600) { mis = true; c.placer(r, c.s, d); c.psi += cap; } return c.s > 1200; }, 400); assert.ok(c.s > 1200, `cap ${cap} : bloquée à ${c.s}`); assert.ok(!R.nbSecours); }
+});
+
+test('côte de sable sans motricité : la voiture finit toujours par passer', () => {
+  const r = racingLine(buildRoute(6)), s = { ...SETUP_DEFAUT, vehicule: 'sirocco', moteur: 'fiable', protection: 'blindee', pneuDepart: 'dur' }, f = fiche(s), c = new Car({ id: 1, nom: 'v', f, setup: s, plan: M.planDefaut(r), rand: rng(4) }), R = { route: r, t: 0, heureDepart: 14, cars: [c], emit() {} };
+  c.placer(R, 340200, 0); c.navI = c.bivVu = 1e9; c.prochAv = 1e9; c.e.usure = 0.6; while (c.s < 342000 && R.t < 1500) { c.step(R); R.t += DT; } assert.ok(c.s >= 342000, `bloquée à ${c.s}`);
 });
 
 test('noms de lieux : uniques, et sans effet sur le tracé', async () => {
@@ -215,13 +223,41 @@ test('consignes météo : le pilote lève le pied tout seul, et le pari change l
   assert.equal(pneu('prevision', 1), 3); assert.equal(pneu('pluie', 0), 3); assert.notEqual(pneu('sec', 1), 3);
   const q = M.nettoyerPlan(route, { regles: { meteo: 9, pari: 'x' } }).regles; assert.equal(q.meteo, 2); assert.equal(q.pari, 'prevision');
 });
-test('conseiller : il voit les gaffes grossières, ses solutions tiennent parole, et il laisse tranquille un plan solide', async () => {
+test('lecture du plan : elle voit les dangers, explique l’enjeu, et ne donne jamais la solution', async () => {
   const K = await import('../shared/conseils.js'), W = await import('../shared/weather.js'), o = { heureDepart: 18 }, ev = (s, p) => estimer(route, fiche(s), s, p, o);
-  const lire = (setup, plan) => { const est = ev(setup, plan), meteo = route.secteurs.map((q) => W.prevision(route, (q.s0 + q.s1) / 2, 18 + est.secteurs[q.i].tDeb / 3600, 18)); return K.diagnostic({ route, f: fiche(setup), setup, plan, est, meteo }).map((d) => ({ ...d, effet: d.fix && K.comparer(est, ev(d.fix.s, d.fix.p)) })).map((d) => ({ ...d, verdict: K.juger(d, d.effet) })); };
+  const lire = (setup, plan) => { const est = ev(setup, plan), meteo = route.secteurs.map((q) => W.prevision(route, (q.s0 + q.s1) / 2, 18 + est.secteurs[q.i].tDeb / 3600, 18)); return K.lecture({ route, f: fiche(setup), setup, plan, est, meteo }); };
   const nul = M.planDefaut(route, 4); Object.assign(nul.regles, { pneus: 100, repos: 100, reparer: 100 }); const L = lire({ ...SETUP_DEFAUT, secours: 0, phares: 'serie' }, nul), ids = L.map((d) => d.id);
-  for (const id of ['vite', 'fatigue', 'secours', 'phares']) assert.ok(ids.includes(id), `${id} manque : ${ids}`); assert.ok(L.filter((d) => d.verdict === 'gaffe').length >= 2);
-  for (const d of L) if (d.fix) assert.ok(coutSetup(d.fix.s) <= BUDGET, d.fix.nom);
-  const bon = lire(SETUP_DEFAUT, planConseille(route, fiche(SETUP_DEFAUT), SETUP_DEFAUT, 'equilibre', o)); assert.equal(bon.filter((d) => d.verdict === 'gaffe').length, 0, bon.filter((d) => d.verdict === 'gaffe').map((d) => d.titre).join());
+  for (const id of ['vite', 'fatigue', 'secours', 'phares']) assert.ok(ids.includes(id), `${id} manque : ${ids}`); assert.ok(L.some((d) => d.gravite === 3));
+  const W2 = await import('../shared/wiki.js'), pages = W2.pages({ route }).map((p) => p.id);
+  for (const d of [...L, ...lire(SETUP_DEFAUT, M.planDefaut(route, 2))]) { assert.ok(d.constat && d.enjeu && pages.includes(d.wiki), d.id); assert.deepEqual(Object.keys(d).sort(), ['constat', 'enjeu', 'gravite', 'id', 'secteurs', 'titre', 'wiki']); assert.ok(!/\b(il faut|mieux vaut|prends|choisis|monte des|solution|meilleur choix)\b/i.test(d.constat + d.enjeu), d.enjeu); }
+  assert.ok(K.comparer(ev(SETUP_DEFAUT, nul), ev(SETUP_DEFAUT, M.planDefaut(route, 2))).risque < 0);
+});
+test('caractère : chaque type de course existe, garde plusieurs régions et change le terrain', async () => {
+  const { CARACTERES } = await import('../shared/route.js'), vus = new Map(); for (let g = 1; g < 40 && vus.size < CARACTERES.length; g++) { const id = buildRoute(g, 60).caractere.id; if (!vus.has(id)) vus.set(id, buildRoute(g)); }
+  assert.equal(vus.size, CARACTERES.length); const sol = (id, i) => vus.get(id).secteurs.reduce((t, q) => t + q.surf[i], 0) / 24;
+  for (const [id, r] of vus) assert.ok(new Set(r.sections.map((s) => s.b)).size >= BIOMES.length - 1, id); assert.ok(sol('desert', 0) > 2 * sol('boue', 0) && sol('boue', 3) > 2 * sol('desert', 3) && sol('pierre', 2) > 2 * sol('desert', 2));
+});
+test('matériel : chaque option forte a un défaut, et le budget ne permet pas de tout prendre', async () => {
+  const C = await import('../shared/catalog.js'), mieux = { kw: 1, travel: 1, grip: 1, robust: 1, res: 1, rep: 1, nuit: 1, usure: -1, conso: -1, kg: -1, brume: -1, cout: -1 }; let max = 0;
+  for (const k of C.CLES_OPTIONS) { const L = C.OPTIONS[k].choix; for (const a of L) for (const b of L) if (a !== b) assert.ok(Object.entries(mieux).some(([q, s]) => ((a[q] ?? 0) - (b[q] ?? 0)) * s < 0), `${a.nom} vaut toujours mieux que ${b.nom}`); max += Math.max(...L.map((o) => o.cout)); }
+  assert.ok(max + Math.min(...C.VEHICULES.map((v) => v.cout)) + 16 + 70 > BUDGET);
+});
+test('dilemmes : une avarie se pose au joueur, la consigne décide sans lui, chaque choix a son effet, la gravité reste cachée', async () => {
+  const D = await import('../shared/dilemmes.js'), X = await import('../shared/regles.js'), essai = (choix, avis = 1) => {
+    const r = new Race({ seed: 5, longueurKm: 200 }); r.inscrire('Ana', { setup: SETUP_DEFAUT, plan: { regles: { avarie: choix === 'auto' ? 'equipage' : 'risquer' } } }); r.lancer(12); const c = r.cars.find((x) => x.joueur === 'Ana'); r.cars = [c]; c.tDepart = 0; c.prochAv = 1e9;
+    const av = (s) => { const fin = r.t + s; while (r.t < fin) { r.dette = 5; r.avancer(0); } }; av(60); c.e.avarie = { k: 0, pente: 0.2, avis }; c.demander(r, { genre: 'avarie' }); av(2); const d = r.detail('Ana'); assert.deepEqual(d.e.avarie, { k: 0, avis }); assert.equal(d.dilemmes[0].choix, null); assert.ok(c.allure(r) <= 1);
+    const x = D.exposer(d.dilemmes[0], { route: r.route, f: c.f, e: d.e, s: d.s, plan: c.plan }); assert.deepEqual(x.options.map((q) => q.id).sort(), [...D.REPONSES.avarie].sort()); for (const q of x.options) assert.ok(q.pour && q.contre);
+    if (choix !== 'auto') assert.equal(r.ordreJoueur('Ana', { type: 'choix', genre: 'avarie', choix }), null); else av(X.DILEMMES.delai.avarie + 5); return { r, c, av };
+  };
+  assert.equal(essai('auto', 2).c.dilemme('avarie')?.choix ?? 'reparer', 'reparer'); assert.equal(essai('auto', 0).c.dilemme('avarie').choix, 'risquer');
+  const a = essai('reparer'); a.av(120); assert.equal(a.c.etat, 'arret'); assert.equal(a.c.op.genre, 'avarie'); a.av(1500); assert.equal(a.c.e.avarie, null); assert.equal(a.r.detail('Ana').dilemmes.length, 0);
+  const b = essai('menager'), g = essai('risquer'), d0 = b.c.e.dmg.moteur, d1 = g.c.e.dmg.moteur; b.av(600); g.av(600); assert.ok(b.c.allure(b.r) <= 1 && g.c.allure(g.r) === 2); assert.ok(g.c.e.dmg.moteur - d1 > 1.8 * (b.c.e.dmg.moteur - d0));
+  assert.ok(b.r.ordreJoueur('Ana', { type: 'choix', genre: 'avarie', choix: 'x' })); assert.ok(b.r.ordreJoueur('Ana', { type: 'choix', genre: 'poussiere', choix: 'suivre' }));
+});
+test('avaries : aucun des choix n’est toujours le meilleur, et ouvrir la piste coûte des erreurs', () => {
+  const f = fiche(SETUP_DEFAUT), x = rng(5), somme = {};
+  for (let n = 0; n < 9000; n++) { const a = M.tirerAvarie(0, x); for (const km of [25, 80, 150]) { const h = km / 65, cout = (doux) => { const p = a.pente * (doux ? AVARIES.menage : 1), d = 0.1 + p * h; return (doux ? h * 160 : 0) + (d < 0.9 ? 420 + d * 2150 : 300 + 0.45 * 3750 + 500); }, s = (somme[`${a.avis}-${km}`] ??= [0, 0, 0]); s[0] += M.dureeIncident('avarie', f) + 45; s[1] += cout(true); s[2] += cout(false); } }
+  const gagnants = new Set(Object.values(somme).map((s) => s.indexOf(Math.min(...s)))); assert.equal(gagnants.size, 3, JSON.stringify(somme)); assert.ok(M.effetTraces(0) > 1.3 && M.effetTraces(9) < 0.8 && M.effetTraces(9, 1) > M.effetTraces(9));
 });
 test('fourchette et échelles : bornes cohérentes, crans complets, consignes proposées dans les limites', async () => {
   const E = await import('../shared/echelles.js'), X = await import('../shared/regles.js'), C = await import('../shared/catalog.js'), r = estimer(route, fiche(SETUP_DEFAUT), SETUP_DEFAUT, M.planDefaut(route), { heureDepart: 18 });

@@ -6,6 +6,7 @@ import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
+import { REPONSES } from '../shared/dilemmes.js';
 import { COURSE } from '../shared/regles.js';
 
 const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
@@ -117,13 +118,14 @@ export class Race {
   }
   detail(joueur) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;
-    return { t: 'moi', id: c.id, e: c.e, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };
+    return { t: 'moi', id: c.id, e: { ...c.e, avarie: c.e.avarie && { k: c.e.avarie.k, avis: c.e.avarie.avis } }, dilemmes: c.dilemmes, effet: c.effet, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };
   }
   ordreJoueur(joueur, o) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c || c.etat === 'fini') return 'Aucune voiture en course.';
     const k = c.secteur(this);
     if (o.type === 'allure') { if (o.al === null) c.ordre = null; else c.ordre = { al: clamp(Math.round(+o.al) || 0, 0, 4), jusque: o.duree === 'course' ? 99 : k + 1 }; c.tPlan = 0; return null; }
     if (o.type === 'arret' && ['mecanique', 'repos'].includes(o.genre)) { if (c.etat !== 'course' || c.stop) return 'La voiture est déjà à l’arrêt ou s’apprête à s’arrêter.'; c.demande = o.genre; return null; }
+    if (o.type === 'choix') { const d = c.dilemme(o.genre); if (!d) return 'Trop tard : la question ne se pose plus.'; if (!REPONSES[o.genre].includes(o.choix)) return 'Choix inconnu.'; c.trancher(this, o.genre, o.choix); return null; }
     if (o.type === 'annuler') { c.demande = null; return null; }
     return 'Ordre inconnu.';
   }

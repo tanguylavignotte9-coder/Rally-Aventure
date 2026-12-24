@@ -33,13 +33,26 @@ export const BIOMES = [
   { id: 'plaine', nom: 'Route des plaines', surf: GOUDRON, alt: GRAVIER, altP: 0.35, rough: 0.1, hw: 4.2, r: [70, 450], gap: [150, 1000], ang: [0.25, 1.4], mont: 0, hill: 16, dune: 0, veg: 1.2, nav: 0.4, temp: -1, brume: 0.9, sable: 0 },
 ];
 
+/**
+ * Caractère d'une course, tiré avec la graine : une dominante, jamais un seul paysage. poids : fréquence de chaque région, dans l'ordre de BIOMES
+ * (toutes présentes). Climat : pluie déplace le seuil des averses, temp en degrés, vent et brume renforcent ou calment.
+ */
+export const CARACTERES = [
+  { id: 'desert', nom: 'Grand désert', dit: 'Du sable, de longues pistes et de la chaleur.', poids: [5, 4, 1, 1, 1, 2, 1, 1, 1], pluie: -0.16, temp: 5, vent: 0.12, brume: 0.4 },
+  { id: 'montagne', nom: 'Haute route', dit: 'Des cols, des gorges, du froid et du brouillard.', poids: [1, 1, 2, 6, 3, 1, 1, 2, 1], pluie: 0.03, temp: -4, vent: -0.05, brume: 1.25 },
+  { id: 'boue', nom: 'Terres de pluie', dit: 'De la terre partout, et un ciel menaçant.', poids: [1, 1, 1, 1, 1, 1, 5, 6, 1], pluie: 0.15, temp: -1, vent: -0.05, brume: 1.1 },
+  { id: 'vitesse', nom: 'Lignes droites', dit: 'Des routes rapides, des plaines et des lacs salés.', poids: [1, 3, 1, 1, 1, 5, 1, 1, 6], pluie: 0, temp: 0, vent: 0.05, brume: 0.9 },
+  { id: 'pierre', nom: 'Pays de pierre', dit: 'De la roche et des chemins qui cassent les voitures.', poids: [1, 2, 7, 2, 4, 1, 1, 1, 1], pluie: -0.05, temp: 2, vent: 0, brume: 0.7 },
+  { id: 'traversee', nom: 'Grande traversée', dit: 'Un peu de tout, sans dominante.', poids: [2, 2, 2, 2, 2, 2, 2, 2, 2], pluie: 0, temp: 0, vent: 0, brume: 1 },
+];
+
 export const NB_SECTEURS = 24, SECTEURS_PAR_ETAPE = 3;
 
 export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
-  const R = rng(seed);
+  const R = rng(seed), caractere = CARACTERES[Math.floor(rng(seed ^ 0x43415241)() * CARACTERES.length)]; // hasard à part
   const N = Math.round((longueurKm * 1000) / STEP) + 1;
   const total = (N - 1) * STEP;
-  const route = { seed, N, total, longueurKm };
+  const route = { seed, N, total, longueurKm, caractere };
 
   // Zones calmes : départ, bivouacs, arrivée
   const secteurs = [], bivouacs = [];
@@ -54,7 +67,7 @@ export function buildRoute(seed, longueurKm = COURSE.longueurKm) {
   const sections = [];
   let s = 0, prev = -1, sac = [];
   while (s < total) {
-    if (!sac.length) { sac = BIOMES.map((_, i) => i).concat([1, 3]); for (let i = sac.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [sac[i], sac[j]] = [sac[j], sac[i]]; } }
+    if (!sac.length) { sac = caractere.poids.flatMap((n, i) => Array(n).fill(i)); for (let i = sac.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [sac[i], sac[j]] = [sac[j], sac[i]]; } }
     let j = sac.findIndex((b) => b !== prev); if (j < 0) { sac = []; continue; }
     const b = s === 0 ? 1 : sac.splice(j, 1)[0];
     const len = R.range(16e3, 48e3);

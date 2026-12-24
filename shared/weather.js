@@ -5,25 +5,25 @@ import { BIOMES, STEP } from './route.js';
 import { SOLEIL, METEO } from './regles.js';
 
 /** Pluie en un point (km, h), de 0 à 1. Les masses dérivent dans le sens de la course. */
-function averse(seed, km, h) {
-  const x = km - METEO.derive * h;
-  return smooth(METEO.averse[0], METEO.averse[1], noise2(x / 160, h / 5, seed + 71) * 0.75 + noise2(x / 55, h / 1.7, seed + 72) * 0.35);
+function averse(route, km, h) {
+  const seed = route.seed, a = route.caractere.pluie, x = km - METEO.derive * h;
+  return smooth(METEO.averse[0] - a, METEO.averse[1] - a, noise2(x / 160, h / 5, seed + 71) * 0.75 + noise2(x / 55, h / 1.7, seed + 72) * 0.35);
 }
 const RETARDS = [0.4, 0.9, 1.7, 2.8]; // h : pluies passées dont le sol se souvient
 
 /** heure : heure locale décimale depuis minuit du jour de départ (peut dépasser 24). */
 export function meteo(route, s, heure, out = {}) {
-  const { seed, BI, N } = route, km = s / 1000, h24 = ((heure % 24) + 24) % 24;
+  const { seed, BI, N, caractere: C } = route, km = s / 1000, h24 = ((heure % 24) + 24) % 24;
   // Caractère de la région, lissé sur quelques kilomètres
   let rt = 0, rb = 0, rs = 0; for (let k = -3; k <= 3; k++) { const b = BIOMES[BI[clamp(Math.round(s / STEP) + k * 160, 0, N - 1)]]; rt += b.temp / 7; rb += b.brume / 7; rs += b.sable / 7; }
   out.heure = h24;
   out.soleil = h24 > SOLEIL.lever - 1 && h24 < SOLEIL.coucher + 1 ? Math.sin(((h24 - SOLEIL.lever) / (SOLEIL.coucher - SOLEIL.lever)) * Math.PI) : -0.5;
   out.nuit = 1 - smooth(-0.12, 0.16, out.soleil);
-  out.pluie = averse(seed, km, heure);
-  const souffle = 0.5 + 0.5 * noise2(km / 90, heure / 3, seed + 74);
+  out.pluie = averse(route, km, heure);
+  rt += C.temp; rb = Math.min(1, rb * C.brume); const souffle = clamp(0.5 + C.vent + 0.5 * noise2(km / 90, heure / 3, seed + 74), 0, 1);
   // Le sol sèche vite au soleil et au vent, lentement la nuit
   const tau = lerp(METEO.sechage[0], METEO.sechage[1], clamp(0.6 * Math.max(0, out.soleil) + 0.5 * souffle, 0, 1));
-  out.humide = out.pluie; for (const r of RETARDS) { const p = averse(seed, km, heure - r); if (p > 0) out.humide = Math.max(out.humide, p * Math.exp(-r / tau)); }
+  out.humide = out.pluie; for (const r of RETARDS) { const p = averse(route, km, heure - r); if (p > 0) out.humide = Math.max(out.humide, p * Math.exp(-r / tau)); }
   out.vent = clamp(souffle + 0.35 * out.pluie, 0, 1);
   out.nuages = clamp(0.5 + 0.8 * noise2((km - METEO.derive * heure) / 160, heure / 5, seed + 71) + 0.4 * out.pluie, 0, 1);
   out.temp = 22 + rt + 10 * noise1(km / 300, seed + 73) + 11 * Math.sin(((h24 - 9.5) / 24) * 2 * Math.PI) - 8 * out.humide;
@@ -70,17 +70,12 @@ export function tempsPrevu(m) {
 }
 /**
  * Bulletin : les passages de mauvais temps qui attendent l'équipe. prevu(i) : prévision au passage dans le secteur i, avec son heure `hp`.
- * decale : heures d'avance ou de retard qui feraient éviter le plus gros, ou null.
  */
-export function bulletin(route, prevu, maintenant, i0 = 0) {
+export function bulletin(route, prevu, i0 = 0) {
   const L = [];
   for (let i = i0; i < route.secteurs.length; i++) {
     const m = prevu(i), T = tempsPrevu(m); if (!T.gene) continue; const d = L.at(-1), famille = m.risqueVoile > m.risquePluie ? T.id : 'eau';
-    if (d && d.i1 === i - 1 && d.famille === famille) { d.i1 = i; d.risque = Math.max(d.risque, m.risque); d.confiance = Math.min(d.confiance, m.confiance); if (TEMPS.indexOf(T) < TEMPS.indexOf(d.T)) d.T = T; } else L.push({ T, famille, i0: i, i1: i, hp: m.hp, risque: m.risque, confiance: m.confiance, decale: null });
-  }
-  for (const e of L) {
-    const moy = (dh) => { let t = 0; for (let i = e.i0; i <= e.i1; i++) { const q = route.secteurs[i]; t += prevision(route, (q.s0 + q.s1) / 2, Math.max(maintenant, prevu(i).hp + dh), maintenant).risque; } return t / (e.i1 - e.i0 + 1); }, base = moy(0);
-    for (const dh of [-1, 1, -2, 2]) { if (e.hp + dh < maintenant) continue; const r = moy(dh); if (base - r > 0.35 && (e.decale === null || r < e.reste - 0.2)) { e.decale = dh; e.reste = r; } }
+    if (d && d.i1 === i - 1 && d.famille === famille) { d.i1 = i; d.risque = Math.max(d.risque, m.risque); d.confiance = Math.min(d.confiance, m.confiance); if (TEMPS.indexOf(T) < TEMPS.indexOf(d.T)) d.T = T; } else L.push({ T, famille, i0: i, i1: i, hp: m.hp, risque: m.risque, confiance: m.confiance });
   }
   return L;
 }

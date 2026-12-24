@@ -2,10 +2,11 @@
 import { h, duree, minutes, heure, vers } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
-import { COURSE, RESERVE, CRANS, PARIS, RISQUES } from '/shared/regles.js';
-import { estimer, planConseille } from '/shared/estimate.js';
+import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES } from '/shared/regles.js';
+import { estimer } from '/shared/estimate.js';
 import { bulletin } from '/shared/weather.js';
-import { diagnostic, pistes, trier, comparer, juger, danger, ouSecteurs } from '/shared/conseils.js';
+import { cartesDilemmes, cleDilemmes } from './dilemmes.js';
+import { lecture, comparer, danger, ouSecteurs } from '/shared/conseils.js';
 import { profil, tendances, cran, mot } from '/shared/echelles.js';
 import { SURFACES, SECTEURS_PAR_ETAPE } from '/shared/route.js';
 import { camembert, melangeSurfaces, boutonsAllure } from './graphes.js';
@@ -14,11 +15,16 @@ import { crans, niveau, echelle, tendance, balance } from './jauges.js';
 import { iconeMeteo, phrase, auPassage } from './meteo.js';
 import { previsions, traits, conseils as avis, difficulte, lieuEtape } from './secteur.js';
 
-const STYLES = { prudent: ['Prudent', 'Finir sans casse, pour découvrir.'], equilibre: ['Équilibré', 'Bon rythme, arrêts réguliers.'], attaque: ['Attaque', 'Viser la victoire, avec des risques.'] };
+/** Points de départ : une allure et des consignes, les mêmes partout. Adapter le plan au parcours est le travail du joueur. */
+const STYLES = {
+  prudent: ['Prudent', 'Allure modérée, arrêts fréquents. Souple face aux imprévus, mais lent si tout va bien.', 1, { pneus: 50, reparer: 30, repos: 45, meteo: 1 }],
+  equilibre: ['Équilibré', 'Un rythme moyen partout. Rien de fort, rien de faible.', 2, {}],
+  attaque: ['Attaque', 'Vite partout, arrêts tardifs. Peut creuser l’écart, ou tout perdre sur une faute.', 3, { pneus: 75, repos: 75, pari: 'sec', avarie: 'risquer', poussiere: 'attaquer' }],
+};
 
 export function vuePreparer(el, app) {
-  let setup, plan, style = 'equilibre', couleur = '#e63946', equipe = '', est = null, minuteur = 0, modifie = false, conseils = null, travail = 0, revue = null, tRevue = 0, toutMeteo = false, page = 'plan', etape = 0, vu = -1, tEst = 0, modele = '';
-  const gauche = h('div'), resume = h('aside'), zFrise = h('div.panneau.frise'), zEtape = h('div'), zMeteo = h('section.panneau'), zRevue = h('section.panneau.revue'), action = h('div.action'); el.append(h('div.large.prep', {}, gauche, resume), action);
+  let setup, plan, style = 'equilibre', couleur = '#e63946', equipe = '', est = null, minuteur = 0, modifie = false, repere = null, travail = 0, revue = null, tRevue = 0, toutMeteo = false, page = 'plan', etape = 0, vu = -1, tEst = 0, modele = '';
+  const gauche = h('div'), resume = h('aside'), zFrise = h('div.panneau.frise'), zEtape = h('div'), zMeteo = h('section.panneau'), zRevue = h('section.panneau.revue'), zDilemmes = h('div.dilemmes'), action = h('div.action'); el.append(h('div.large.prep', {}, gauche, resume), action);
   new ResizeObserver(() => dessinerFrise()).observe(zFrise);
   const enCourse = () => app.meta.phase !== 'inscription', route = () => app.route, cle = () => `prep-${app.meta.seed}`;
   /** Plus rien à régler : pas inscrit à la course en cours, ou déjà arrivé. */
@@ -29,10 +35,11 @@ export function vuePreparer(el, app) {
     const i = app.meta.inscription; let b = null; try { b = JSON.parse(localStorage.getItem(cle())); } catch { /* brouillon illisible */ }
     const src = i ?? b; modele = '';
     setup = C.nettoyerSetup(src?.setup ?? C.SETUP_DEFAUT); couleur = src?.couleur ?? couleur; equipe = src?.equipe ?? '';
-    plan = src?.plan ? M.nettoyerPlan(route(), app.meta.plan ?? src.plan) : planConseille(route(), C.fiche(setup), setup, style, { heureDepart: app.heureDepart() });
+    plan = src?.plan ? M.nettoyerPlan(route(), app.meta.plan ?? src.plan) : depart(style);
     if (!src?.plan) modele = JSON.stringify(plan);
-    conseils = revue = null; modifie = false;
+    repere = revue = null; modifie = false;
   }
+  function depart(k) { const p = M.planDefaut(route(), STYLES[k][2]); Object.assign(p.regles, STYLES[k][3]); return p; }
   function contexte() {
     const o = { heureDepart: app.heureDepart(), maintenant: app.heureDepart() };
     if (enCourse() && app.moi) Object.assign(o, { etat: app.moi.e, s0: app.moi.s, t0: app.T || 0, maintenant: app.heureCourse() });
@@ -46,7 +53,7 @@ export function vuePreparer(el, app) {
   };
   const calculer = (s = setup, p = plan) => { const r = estimer(route(), C.fiche(s), s, p, contexte()); if (enCourse() && app.moi) r.course = r.total - app.moi.tDepart; else r.course = r.total; return r; };
   function change(redessine = true) {
-    modifie = true; conseils = revue = null; travail++;
+    modifie = true; revue = null; travail++;
     if (!enCourse()) localStorage.setItem(cle(), JSON.stringify({ setup, plan, couleur, equipe }));
     if (redessine) dessiner(); clearTimeout(minuteur); minuteur = setTimeout(estimerTout, 180); dessinerResume();
   }
@@ -66,7 +73,7 @@ export function vuePreparer(el, app) {
     }
     resume.hidden = action.hidden = false;
     const garage = !enCourse() && page === 'voiture';
-    bl.push(h('header.entete', {}, h('div', {}, h('h1', {}, `${R.depart} → ${R.arrivee}`), h('p.muet', {}, `${Math.round(R.total / 1000)} km, ${R.bivouacs.length + 1} étapes, départ à ${heure(app.heureDepart())}. ${enCourse() ? 'Modifie ce qui reste à parcourir, puis transmets.' : 'Tout est déjà rempli avec un choix raisonnable : ajuste ce que tu veux, puis inscris-toi.'}`)),
+    bl.push(h('header.entete', {}, h('div', {}, h('h1', {}, `${R.depart} → ${R.arrivee}`), h('p.muet', {}, `${Math.round(R.total / 1000)} km, ${R.bivouacs.length + 1} étapes, départ à ${heure(app.heureDepart())}. ${enCourse() ? 'Modifie ce qui reste à parcourir, puis transmets.' : `${R.caractere.nom}. ${R.caractere.dit} Le plan de base roule, sans plus : à toi de l’adapter à ce parcours.`}`)),
       !enCourse() && h('div.segment.pages', { role: 'group', 'aria-label': 'Partie à régler' }, [['plan', 'Parcours et plan'], ['voiture', 'Voiture']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': page === k, onclick: () => { page = k; dessiner(); el.scrollTop = 0; } }, n)))));
     if (garage) {
       bl.push(terrain(), profilVoiture());
@@ -74,16 +81,18 @@ export function vuePreparer(el, app) {
       bl.push(bloc(2, 'Équipement', null, C.CLES_OPTIONS.map((k) => { const o = C.OPTIONS[k], a = o.choix.find((c) => c.id === setup[k]); return h('div.ligneopt', {}, h('b', {}, o.nom), h('div.segment', { role: 'group', 'aria-label': o.nom }, o.choix.map((c) => h('button', { type: 'button', 'aria-pressed': c === a, onclick: () => { setup[k] = c.id; change(); } }, `${c.nom}${c.cout ? ` · ${c.cout}` : ''}`))), h('p', {}, a.desc, ' ', tendances(a).map(tendance))); }),
         h('div.ligneopt', {}, h('b', {}, 'Roues de secours'), compteur(setup.secours, 0, RESERVE.secoursMax, (v) => { setup.secours = v; change(); }), h('p', {}, `${RESERVE.secoursCout} k€ et ${RESERVE.secoursKg} kg pièce. Sans roue de secours, une crevaison fait perdre bien plus de temps. Elles sont remplacées à chaque arrêt au bivouac.`))));
       bl.push(bloc(3, 'Pneus', `${RESERVE.trainCout} k€ le train de rechange, à monter aux bivouacs`, h('div.panneau', {}, C.PNEUS.map((p) => h('div.ligneopt', {}, h('b', {}, p.nom), h('div.rang', {}, compteur(setup.stock[p.id], 0, RESERVE.trainsMax, (v) => { setup.stock[p.id] = v; change(); }), h('label.rang', {}, h('input', { type: 'radio', name: 'pd', checked: setup.pneuDepart === p.id, onchange: () => { setup.pneuDepart = p.id; change(); }, style: 'min-height:0;width:18px;height:18px' }), 'monté au départ')), h('p', {}, p.desc))))));
-    } else bl.push(bloc(0, 'Plan de course', enCourse() ? null : 'Choisis un style : le plan complet se remplit, puis affine étape par étape.',
-      h('div.cartes.styles', {}, Object.entries(STYLES).map(([k, [n, d]]) => h('button.choix', { type: 'button', 'aria-pressed': style === k && JSON.stringify(plan) === modele, onclick: () => { style = k; const r = plan.regles.duel; plan = planConseille(route(), C.fiche(setup), setup, k, { heureDepart: app.heureDepart() }); plan.regles.duel = r; modele = JSON.stringify(plan); change(); } }, h('div.t', {}, n), h('p', {}, d)))),
+    } else bl.push(bloc(0, 'Plan de course', enCourse() ? null : 'Un style donne un point de départ, identique partout. Affine ensuite étape par étape.',
+      h('div.cartes.styles', {}, Object.entries(STYLES).map(([k, [n, d]]) => h('button.choix', { type: 'button', 'aria-pressed': style === k && JSON.stringify(plan) === modele, onclick: () => { style = k; plan = depart(k); modele = JSON.stringify(plan); change(); } }, h('div.t', {}, n), h('p', {}, d)))),
       zFrise, zMeteo, zEtape), zRevue, regles());
-    gauche.replaceChildren(...bl); if (!garage) { dessinerFrise(); dessinerMeteo(); dessinerEtape(); dessinerRevue(); } el.scrollTop = y;
+    if (enCourse()) bl.splice(1, 0, zDilemmes);
+    gauche.replaceChildren(...bl); if (!garage) { dessinerFrise(); dessinerMeteo(); dessinerEtape(); dessinerRevue(); dessinerDilemmes(true); } el.scrollTop = y;
   }
+  let cleD = ''; function dessinerDilemmes(force) { const c = cleDilemmes(app); if (!force && c === cleD) return; cleD = c; zDilemmes.replaceChildren(...cartesDilemmes(app)); }
   /** Ce que le parcours demande à la voiture, rappelé au moment de la choisir. */
   function terrain() {
     const S = route().secteurs, surf = SURFACES.map((_, i) => S.reduce((t, q) => t + q.surf[i], 0) / S.length), m = S.map((q) => previsions(app, q)), nb = (f) => S.filter(f).length, sect = (n) => `${n} secteur${n > 1 ? 's' : ''} sur ${S.length}`;
     return h('div.panneau.demande', {}, camembert(surf, { taille: 96 }), h('div', {}, h('h3', {}, 'Ce que le parcours demande'), h('ul', {}, ...[
-      [nb((q) => m[q.i].nuit), 'de nuit : l’éclairage compte'], [nb((q) => m[q.i].risquePluie > 0.35), 'avec pluie possible : pense aux pneus Boue'], [nb((q) => m[q.i].risqueVoile > 0.35), 'où la vue peut se boucher : brouillard ou vent de sable'], [nb((q) => q.rough > 0.45), 'cassants : suspension et pneus solides'], [nb((q) => q.surf[0] > 0.35), 'très sableux : puissance et pneus Sable'],
+      [nb((q) => m[q.i].nuit), 'de nuit : la vitesse dépend de ce que le pilote voit'], [nb((q) => m[q.i].risquePluie > 0.35), 'avec pluie possible : la terre peut devenir de la boue'], [nb((q) => m[q.i].risqueVoile > 0.35), 'où la vue peut se boucher : brouillard ou vent de sable'], [nb((q) => q.rough > 0.45), 'cassants : la suspension fixe la vitesse, et la mécanique souffre'], [nb((q) => q.surf[0] > 0.35), 'très sableux : la voiture s’enfonce et le moteur force'],
     ].filter(([n]) => n).map(([n, t]) => h('li', {}, h('b', {}, sect(n)), ` ${t}.`)))));
   }
   /** Qualités de la voiture choisie, équipée : elles bougent à chaque réglage. */
@@ -94,7 +103,10 @@ export function vuePreparer(el, app) {
     const r = plan.regles, L = (nom, k, aide) => { const v = CRANS[k].map(([x]) => x).reduce((a, x) => (Math.abs(x - r[k]) < Math.abs(a - r[k]) ? x : a)); return h('div.ligneopt', {}, h('b', {}, nom), segment(nom, CRANS[k], v, (x) => (r[k] = x)), h('p', {}, aide)); };
     return h('section.panneau', {}, h('div.rang', {}, h('h3', {}, 'Consignes automatiques'), h('button.discret.aide-wiki.pousse', { type: 'button', onclick: () => app.wiki('consignes') }, 'En savoir plus')), h('p.muet.petit', {}, 'L’équipage les applique aux bivouacs réglés sur « Auto », même quand tu n’es pas là.'),
       L('Changer les pneus', 'pneus', 'Tôt : toujours de bons pneus, mais plus d’arrêts et plus de trains. Tard : l’inverse, avec des crevaisons.'), L('Réparer', 'reparer', 'Réparer tôt prend peu de temps à chaque fois. Attendre fait perdre de la vitesse et risque la casse.'), L('Se reposer', 'repos', 'Un pilote fatigué fait des fautes. Le repos se prend pendant les réparations.'), L('Arrêt d’urgence', 'urgence', 'Quand réparer tout de suite au bord du chemin, bien plus lentement qu’au bivouac.'),
-      h('div.ligneopt', {}, h('b', {}, 'Voiture plus rapide derrière'), h('div.segment', {}, [['fairplay', 'Laisser passer vite'], ['defendre', 'Défendre']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': r.duel === k, onclick: () => { r.duel = k; change(); } }, n))), h('p', {}, r.duel === 'fairplay' ? 'Moins de temps et de risques perdus en bagarre.' : 'Le pilote garde sa trajectoire bien plus longtemps, avec plus de risque de contact.')));
+      h('div.ligneopt', {}, h('b', {}, 'Voiture plus rapide derrière'), h('div.segment', {}, [['fairplay', 'Laisser passer vite'], ['defendre', 'Défendre']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': r.duel === k, onclick: () => { r.duel = k; change(); } }, n))), h('p', {}, r.duel === 'fairplay' ? 'Moins de temps et de risques perdus en bagarre.' : 'Le pilote garde sa trajectoire bien plus longtemps, avec plus de risque de contact.')),
+      h('h3', {}, 'Quand tu ne réponds pas'), h('p.muet.petit', {}, 'En course, l’équipage te demande parfois de trancher. Si tu n’es pas là, voici ce qu’il fait.'),
+      h('div.ligneopt', {}, h('b', {}, 'Une pièce lâche'), segment('Une pièce lâche', Object.entries(CONSIGNES.avarie), r.avarie, (x) => (r.avarie = x)), h('p', {}, 'L’équipage ne connaît pas la gravité réelle : son avis se trompe parfois, dans les deux sens.')),
+      h('div.ligneopt', {}, h('b', {}, 'Coincé dans la poussière'), segment('Coincé dans la poussière', Object.entries(CONSIGNES.poussiere), r.poussiere, (x) => (r.poussiere = x)), h('p', {}, 'On voit mal derrière un autre, mais ses traces montrent le chemin.')));
   }
   const sel = (v, opts, f, off, nom) => h('select', { disabled: off, 'aria-label': nom, onchange: (e) => { f(e.target.value); change(); } }, opts.map(([k, n]) => h('option', { value: String(k), selected: String(k) === String(v) }, n)));
   /** Le parcours et le plan sur le même axe : c'est la vue d'ensemble et la navigation entre étapes. */
@@ -102,14 +114,14 @@ export function vuePreparer(el, app) {
     const L = zFrise.clientWidth - 24; if (!plan || L < 100 || absent()) return; if (!est) est = calculer();
     zFrise.replaceChildren(frise({ route: route(), est, plan, f: C.fiche(setup), meteo: route().secteurs.map((q) => previsions(app, q)), depart: app.heureDepart(), etape, radar: (sm, dh) => { const q = route().secteurs[Math.min(route().secteurs.length - 1, Math.floor(sm / route().secteurs[0].s1))], a = app.passage(q.i), b = q.i + 1 < route().secteurs.length ? app.passage(q.i + 1) : a; return auPassage(app, sm, a + ((sm - q.s0) / (q.s1 - q.s0)) * (b - a), dh, contexte().maintenant); }, ici: enCourse() ? secteurActuel() : -1, pos: enCourse() ? app.moi.s : null, largeur: L, choisir: (i) => allerEtape(Math.floor(i / SECTEURS_PAR_ETAPE), i) }));
   }
-  /** Bulletin des passages difficiles, avec ce qu'on peut y faire, et consignes météo. */
+  /** Bulletin des passages difficiles et consignes météo. */
   function dessinerMeteo() {
-    if (!est || absent()) return; const R = route(), S = R.secteurs, now = contexte().maintenant, k0 = Math.max(0, secteurActuel() + (enCourse() ? 1 : 0)), prev = S.map((q) => previsions(app, q)), B = bulletin(R, (i) => prev[i], now, k0), r = plan.regles;
+    if (!est || absent()) return; const R = route(), S = R.secteurs, k0 = Math.max(0, secteurActuel() + (enCourse() ? 1 : 0)), prev = S.map((q) => previsions(app, q)), B = bulletin(R, (i) => prev[i], k0), r = plan.regles;
     const carte = (e) => {
-      const l = Array.from({ length: e.i1 - e.i0 + 1 }, (_, k) => e.i0 + k), eau = e.famille === 'eau', terre = l.some((i) => S[i].surf[3] + S[i].surf[4] > 0.3), biv = R.bivouacs.filter((b) => b.secteur <= e.i0 && b.secteur > k0 - (enCourse() ? 0 : 1)).at(-1), vite = l.filter((i) => plan.secteurs[i].al > 0);
-      const effet = eau ? (terre ? 'La terre devient de la boue : l’adhérence chute.' : 'Le sol devient plus glissant.') : e.T.id === 'tempete' ? 'On y voit très mal, et le sable encrasse le refroidissement.' : 'On y voit très mal : il faut lever le pied.';
-      return h('li', {}, iconeMeteo(e.T, false, 30), h('div', {}, h('b', {}, `${e.T.nom} ${mot('pluie', e.risque)}`), h('span.muet', {}, ` vers ${vers(e.hp)}, ${ouSecteurs(l).toLowerCase()}. Prévision ${mot('confiance', e.confiance)}.`), h('p.petit', {}, effet, e.decale !== null && h('b', {}, ` Y passer ${Math.abs(e.decale) > 1 ? 'deux heures' : 'une heure'} plus ${e.decale > 0 ? 'tard' : 'tôt'} l’éviterait sans doute.`))),
-        h('div.rang', {}, h('button.petit', { type: 'button', onclick: () => allerEtape(Math.floor(e.i0 / SECTEURS_PAR_ETAPE), e.i0) }, 'Voir'), vite.length > 0 && h('button.petit', { type: 'button', bulle: 'Un cran d’allure en moins sur ces secteurs', onclick: () => { for (const i of vite) plan.secteurs[i].al--; change(); } }, 'Lever le pied ici'), e.decale > 0 && biv && e.confiance > 0.25 && h('button.petit', { type: 'button', onclick: () => { Object.assign(plan.bivouacs[biv.i], { arret: 'oui', repos: 60 * e.decale }); change(); } }, `Laisser passer à ${biv.nom}`)));
+      const l = Array.from({ length: e.i1 - e.i0 + 1 }, (_, k) => e.i0 + k), eau = e.famille === 'eau', terre = l.some((i) => S[i].surf[3] + S[i].surf[4] > 0.3);
+      const effet = eau ? (terre ? 'La terre devient de la boue : l’adhérence chute.' : 'Le sol devient plus glissant.') : e.T.id === 'tempete' ? 'On y voit très mal, et le sable encrasse le refroidissement.' : 'On y voit très mal : les fautes se multiplient.';
+      return h('li', {}, iconeMeteo(e.T, false, 30), h('div', {}, h('b', {}, `${e.T.nom} ${mot('pluie', e.risque)}`), h('span.muet', {}, ` vers ${vers(e.hp)}, ${ouSecteurs(l).toLowerCase()}. Prévision ${mot('confiance', e.confiance)}.`), h('p.petit', {}, effet)),
+        h('div.rang', {}, h('button.petit', { type: 'button', onclick: () => allerEtape(Math.floor(e.i0 / SECTEURS_PAR_ETAPE), e.i0) }, 'Voir')));
     };
     zMeteo.replaceChildren(...[h('div.rang', {}, h('h3', {}, 'Bulletin météo'), h('button.discret.aide-wiki.pousse', { type: 'button', onclick: () => app.wiki('meteo') }, 'En savoir plus')),
       B.length ? [h('ul.bulletin', {}, (toutMeteo ? B : B.slice(0, 3)).map(carte)), B.length > 3 && h('button.petit', { type: 'button', style: 'margin-bottom:12px', onclick: () => { toutMeteo = !toutMeteo; dessinerMeteo(); } }, toutMeteo ? 'Réduire' : `Voir la suite (${B.length - 3})`)] : h('p.muet', {}, 'Aucun mauvais temps annoncé sur ta route. Les prévisions lointaines peuvent encore changer.'),
@@ -153,10 +165,10 @@ export function vuePreparer(el, app) {
     if (!setup) return; const cout = C.coutSetup(setup), reste = C.BUDGET - cout, inscrit = !!app.meta.inscription, out = [];
     if (!enCourse()) out.push(h('div.panneau', {}, h('div.rang', {}, h('h3', {}, 'Budget'), h('b.pousse', { style: reste < 0 ? 'color:var(--grave)' : '' }, reste < 0 ? `Dépassé de ${-reste} k€` : `Reste ${reste} k€`)), h('div.barre', { style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, (100 * cout) / C.BUDGET)}%;${reste < 0 ? 'background:var(--grave)' : ''}` }))));
     if (est) {
-      const hd = app.heureDepart(), T0 = enCourse() ? app.moi.tDepart : 0, arr = hd + est.total / 3600, bas = est.min - T0, haut = est.max - T0, g = revue?.filter((x) => x.verdict === 'gaffe').length ?? 0, n = revue?.length ?? 0;
-      out.push(h('div.panneau', {}, h('span.muet', {}, enCourse() ? 'Temps total probable' : 'Temps de course probable'), h('div.gros', {}, `${rond(bas)} à ${rond(haut)}`), h('div.fourchette', { 'aria-hidden': 'true' }, h('i', { style: `left:${(100 * (est.course - bas)) / (haut - bas)}%` })), h('p.petit.muet', {}, `Le plus probable : ${rond(est.course)}, arrivée vers ${vers(arr)}${arr >= 48 ? ' le surlendemain' : arr >= 24 ? ' le lendemain' : ''}. Rien n’est joué : fautes, crevaisons et météo peuvent faire bien mieux ou bien pire.`),
+      const hd = app.heureDepart(), T0 = enCourse() ? app.moi.tDepart : 0, arr = hd + est.total / 3600, bas = est.min - T0, haut = est.max - T0, g = revue?.filter((x) => x.gravite === 3).length ?? 0, n = revue?.length ?? 0;
+      out.push(h('div.panneau', {}, h('span.muet', {}, enCourse() ? 'Temps total probable' : 'Temps de course probable'), h('div.gros', {}, `${rond(bas)} à ${rond(haut)}`), h('div.fourchette', { 'aria-hidden': 'true' }, h('i', { style: `left:${(100 * (est.course - bas)) / (haut - bas)}%` })), h('p.petit.muet', {}, `Le plus probable : ${rond(est.course)}, arrivée vers ${vers(arr)}${arr >= 48 ? ' le surlendemain' : arr >= 24 ? ' le lendemain' : ''}. Rien n’est joué : fautes, avaries, météo et rivaux peuvent tout changer.`),
         h('div.niveaux', {}, echelle('global', danger(est)), echelle('sorties', est.sorties), echelle('crevaisons', est.crevaisons), niveau('Arrêts prévus', Math.min(5, est.arrets.length), String(est.arrets.length), { aide: `Environ ${duree(est.tempsArret)} à l’arrêt en tout` })),
-        h('p', { style: 'margin:12px 0 0' }, !revue ? h('span.muet', {}, 'Relecture du plan…') : h('button', { type: 'button', style: 'width:100%', onclick: () => { page = 'plan'; dessiner(); zRevue.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, g ? `${g} gaffe${g > 1 ? 's' : ''} dans ton plan : voir` : n ? 'Pas de gaffe, quelques idées : voir' : 'Plan solide : chercher mieux'))));
+        h('p', { style: 'margin:12px 0 0' }, !revue ? h('span.muet', {}, 'Relecture du plan…') : h('button', { type: 'button', style: 'width:100%', onclick: () => { page = 'plan'; dessiner(); zRevue.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, g ? `${g} danger${g > 1 ? 's' : ''} dans ton plan : voir` : n ? `${n} point${n > 1 ? 's' : ''} à regarder : voir` : 'Comparer deux plans'))));
     } else out.push(h('div.panneau.muet', {}, 'Calcul de la stratégie…'));
     if (enCourse()) out.push(envoi(reste, inscrit));
     else {
@@ -173,48 +185,37 @@ export function vuePreparer(el, app) {
     : h('button.fort', { style: 'flex:1', disabled: reste < 0, onclick: inscrire }, reste < 0 ? 'Budget dépassé' : inscrit ? (modifie ? 'Enregistrer' : 'Mettre à jour l’inscription') : 'S’inscrire à la course'));
   function inscrire() { app.envoyer({ t: 'inscrire', setup, plan, couleur, equipe: equipe || app.meta.moi }); modifie = false; }
 
-  /** Durée arrondie au quart d'heure : l'estimation n'est pas plus précise que cela. */
-  const rond = (x) => { const m = Math.round(x / 900) * 15; return `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`; };
+  /** Durée arrondie à la demi-heure : volontairement vague, pour que le plan se raisonne au lieu de se régler à la minute. */
+  const rond = (x) => { const m = Math.round(x / 1800) * 30; return `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`; };
 
-  // ---- Relecture du plan : les points faibles, puis d'autres stratégies à essayer ----
+  // ---- Lecture du plan : ce qui mérite réflexion, puis comparaison avec un repère choisi par le joueur ----
   const premierLibre = () => (enCourse() ? Math.max(0, secteurActuel()) : 0);
-  /** Travail découpé en petits morceaux, abandonné dès que le plan change. */
-  const parLots = (L, f, fin) => { const id = travail; let i = 0; const lot = () => { if (id !== travail) return; const t0 = performance.now(); while (i < L.length && performance.now() - t0 < 30) f(L[i++]); if (i < L.length) setTimeout(lot, 4); else fin(); }; setTimeout(lot, 20); };
-  const appliquer = (x) => { setup = x.s; plan = x.p; change(); };
   function revoir() {
-    clearTimeout(tRevue); if (revue || !est || absent()) return; const id = travail;
-    tRevue = setTimeout(() => {
-      if (id !== travail || !est) return; const base = est, meteo = route().secteurs.map((q) => previsions(app, q)), L = diagnostic({ route: route(), f: C.fiche(setup), setup, plan, est: base, meteo, k0: premierLibre(), enCourse: enCourse() });
-      parLots(L, (d) => { d.effet = d.fix ? comparer(base, calculer(d.fix.s, d.fix.p)) : null; d.verdict = juger(d, d.effet); if (!d.verdict && d.gravite === 3) { d.verdict = 'mieux'; d.fix = null; d.pourquoi += ' Aucune correction simple ne suffit : règle d’abord les autres points.'; } }, () => { const O = ['gaffe', 'mieux', 'prudence']; revue = L.filter((d) => d.verdict).sort((a, b) => O.indexOf(a.verdict) - O.indexOf(b.verdict) || (b.effet?.gain ?? -1e9) - (a.effet?.gain ?? -1e9)); dessinerRevue(); dessinerResume(); });
-    }, 350);
+    clearTimeout(tRevue); if (revue || !est || absent()) return dessinerRevue(); const id = travail;
+    tRevue = setTimeout(() => { if (id !== travail || !est) return; revue = lecture({ route: route(), f: C.fiche(setup), setup, plan, est, meteo: route().secteurs.map((q) => previsions(app, q)), k0: premierLibre(), enCourse: enCourse() }); dessinerRevue(); dessinerResume(); }, 250);
   }
-  const VERDICTS = { gaffe: 'Gaffe', mieux: 'À améliorer', prudence: 'Choix à peser' };
-  const FAMILLES = { deux: ['Meilleur sans risque', 'Du temps gagné, sans danger en plus.'], audace: ['Plus audacieux', 'Plus rapide en moyenne, mais plus exposé aux fautes et à la casse.'], prudence: ['Plus sûr', 'Un peu de temps cédé contre moins de mauvaises surprises.'] };
+  const NIVEAUX = { 3: ['danger', 'Danger'], 2: ['surveiller', 'À surveiller'], 1: ['savoir', 'À savoir'] };
   function dessinerRevue() {
-    const out = [h('div.rang', {}, h('h2', {}, 'Trouver des améliorations')), h('h3', {}, 'Ce qui cloche dans ton plan')];
-    if (!revue) out.push(h('p.muet', {}, 'Relecture du plan…'));
-    else if (!revue.length) out.push(h('ul.alertes', {}, h('li.n0', {}, 'Rien à reprocher à ce plan. Il reste des paris à tenter ci-dessous.')));
-    else out.push(h('div.points', {}, revue.map((d) => h(`article.point.${d.verdict}`, {}, h('div', {}, h('b.verdict', {}, VERDICTS[d.verdict]), h('h4', {}, d.titre), h('p.petit', {}, d.pourquoi, d.secteurs.length > 0 && h('span.muet', {}, ` ${ouSecteurs(d.secteurs)}.`.replace('….', '…')))),
-      d.fix && h('div.remede', {}, h('span', {}, h('b', {}, 'Solution : '), d.fix.nom), balance(d.effet)), h('div.rang', {}, d.fix && h('button', { type: 'button', onclick: () => appliquer(d.fix) }, 'Corriger'), d.secteurs.length > 0 && h('button.discret', { type: 'button', onclick: () => { allerEtape(Math.floor(d.secteurs[0] / SECTEURS_PAR_ETAPE), d.secteurs[0]); zEtape.scrollIntoView({ behavior: 'smooth' }); } }, 'Voir l’endroit'))))));
-    out.push(h('h3', {}, 'Jouer autrement'));
-    if (!conseils) out.push(h('p.muet.petit', {}, 'Compare des dizaines de stratégies à la tienne : ce qu’elles rapportent, et ce qu’elles font risquer.'), h('button', { type: 'button', onclick: chercher }, 'Chercher des alternatives'));
-    else if (conseils === 'encours') out.push(h('p.muet', { 'aria-live': 'polite' }, 'Essais en cours…'));
+    const out = [h('h2', {}, 'Lecture de ton plan'), h('p.muet.petit', {}, 'Ce que l’équipage remarque, et ce qui se joue. À toi de décider quoi en faire.')];
+    if (!revue) out.push(h('p.muet', {}, 'Lecture en cours…'));
+    else if (!revue.length) out.push(h('p', {}, 'Rien de particulier à signaler. Cela ne veut pas dire que c’est le meilleur plan.'));
+    else out.push(h('div.points', {}, revue.map((d) => h(`article.point.${NIVEAUX[d.gravite][0]}`, {}, h('div', {}, h('b.verdict', {}, NIVEAUX[d.gravite][1]), h('h4', {}, d.titre), h('p.petit', {}, d.constat, d.secteurs.length > 0 && h('span.muet', {}, ` ${ouSecteurs(d.secteurs)}.`.replace('….', '…'))), h('p.petit', {}, h('b', {}, 'En jeu : '), d.enjeu)),
+      h('div.rang', {}, d.secteurs.length > 0 && h('button.petit', { type: 'button', onclick: () => { allerEtape(Math.floor(d.secteurs[0] / SECTEURS_PAR_ETAPE), d.secteurs[0]); zEtape.scrollIntoView({ behavior: 'smooth' }); } }, 'Voir l’endroit'), h('button.discret.petit', { type: 'button', onclick: () => app.wiki(d.wiki) }, 'Comprendre'))))));
+    out.push(h('h3', {}, 'Comparer deux plans'));
+    if (!repere) out.push(h('p.muet.petit', {}, 'Une idée en tête ? Garde ton plan actuel comme repère, change ce que tu veux, et regarde ce que ça donne.'), h('button', { type: 'button', disabled: !est, onclick: () => { repere = { setup: structuredClone(setup), plan: structuredClone(plan) }; dessinerRevue(); } }, 'Garder ce plan comme repère'));
     else {
-      const F = Object.entries(conseils).filter(([, l]) => l.length); if (!F.length) out.push(h('p.muet', {}, 'Aucune autre stratégie simple ne vaut mieux que la tienne.'));
-      out.push(h('div.familles', {}, F.map(([k, l]) => h('section', {}, h('h4', {}, FAMILLES[k][0]), h('p.petit.muet', {}, FAMILLES[k][1]), l.map((x) => { const d = C.coutSetup(x.s) - C.coutSetup(setup); return h('div.conseil', {}, h('span', {}, x.nom, d !== 0 && h('span.muet', {}, ` (${d > 0 ? `coûte ${d} k€` : `rend ${-d} k€`})`)), balance(x), h('button', { type: 'button', onclick: () => appliquer(x) }, 'Essayer')); })))));
+      const pareil = JSON.stringify([setup, plan]) === JSON.stringify([repere.setup, repere.plan]);
+      out.push(pareil ? h('p.muet.petit', {}, 'Repère posé. Change une chose dans ton plan ou ta voiture pour voir la différence ici.') : est && h('div.remede', {}, h('span', {}, 'Ton plan actuel, face au repère'), balance(comparer(calculer(repere.setup, repere.plan), est))),
+        h('div.rang', { style: 'margin-top:10px' }, !pareil && h('button', { type: 'button', onclick: () => { setup = structuredClone(repere.setup); plan = structuredClone(repere.plan); change(); } }, 'Revenir au repère'), h('button.discret', { type: 'button', onclick: () => { repere = null; dessinerRevue(); } }, 'Oublier le repère')));
     }
-    out.push(h('p.petit.muet', {}, 'Ces avis viennent du simulateur et de la prévision météo : ils donnent une tendance, pas une promesse.')); zRevue.replaceChildren(...out);
-  }
-  function chercher() {
-    if (!est) return; const base = est, V = pistes({ route: route(), setup, plan, meteo: route().secteurs.map((q) => previsions(app, q)), k0: premierLibre(), enCourse: enCourse() }), res = []; conseils = 'encours'; dessinerRevue();
-    parLots(V, (v) => res.push({ ...v, ...comparer(base, calculer(v.s, v.p)) }), () => { conseils = trier(res); dessinerRevue(); });
+    out.push(h('p.petit.muet', {}, 'Le simulateur ne connaît ni la vraie météo, ni les avaries à venir, ni ce que feront les rivaux.')); zRevue.replaceChildren(...out.filter(Boolean));
   }
 
   app.on('nouvelle', () => { est = null; travail++; etape = 0; vu = -1; page = 'plan'; charger(); });
   app.on('course', (m) => { if (!setup || (m.inscription && !modifie)) charger(); if (app.vue === 'preparer') montrer(); });
   // En course, la frise et les heures suivent la voiture ; les cartes ne sont refaites qu'au changement de secteur.
   let premier = true, fini = false; app.on('moi', () => {
-    if (app.vue !== 'preparer') return; if (premier || absent() !== fini || secteurActuel() !== vu) { premier = false; return montrer(); } if (!fini && enCourse() && Math.abs(app.T - tEst) > 60 * Math.max(1, app.meta.vitesse)) estimerTout();
+    if (app.vue !== 'preparer') return; dessinerDilemmes(); if (premier || absent() !== fini || secteurActuel() !== vu) { premier = false; return montrer(); } if (!fini && enCourse() && Math.abs(app.T - tEst) > 60 * Math.max(1, app.meta.vitesse)) estimerTout();
   });
   function montrer() {
     if (!setup) return; const k = secteurActuel(); if (enCourse() && k !== vu) { if (vu < 0 || etape === Math.floor(vu / SECTEURS_PAR_ETAPE)) etape = Math.max(0, Math.floor(k / SECTEURS_PAR_ETAPE)); vu = k; }

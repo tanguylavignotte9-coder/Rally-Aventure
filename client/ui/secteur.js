@@ -15,13 +15,13 @@ export function traits(route, q) {
   const S = route.secteurs, moy = (f) => S.reduce((t, x) => t + f(x), 0) / S.length, L = [['Virages serrés', (x) => x.virages], ['Dangers', (x) => x.dangers + 2 * x.dangers3], ['Montées', (x) => x.deniv], ['Chemin abîmé', (x) => x.rough]], M = ['très peu', 'peu', 'moyen', 'beaucoup', 'énormément'];
   return h('div.niveaux', {}, L.map(([nom, f]) => { const n = relatif(f(q), moy(f)); return niveau(nom, n, M[n - 1], { ton: n > 4 ? 'mauvais' : n > 3 ? 'moyen' : 'neutre', aide: 'Comparé à la moyenne de ce parcours' }); }));
 }
-/** L'avis du copilote : ce que le terrain et la météo demandent. */
+/** Les notes du copilote : ce que le terrain et la météo provoquent, sans dire quoi faire. */
 export function conseils(q, m) {
   const c = [];
-  if (q.surf[0] > 0.35) c.push('Sable : pression basse et pneus Sable aident nettement.'); if (q.surf[2] > 0.3) c.push('Roche : pneus Renforcés ou pression haute contre les crevaisons.');
-  if (q.surf[5] > 0.45) c.push('Goudron : bon endroit pour attaquer, il ménage la suspension.'); if (q.rough > 0.45) c.push('Chemin cassant : l’allure 2 ou 3 épargne la suspension.');
-  if (m.risquePluie > 0.35) c.push(q.surf[3] + q.surf[4] > 0.25 ? 'La terre peut tourner en boue : pneus Boue ou un cran de moins.' : 'Sol glissant à prévoir : garde de la marge.');
-  if (m.risqueVoile > 0.35) c.push(m.sable > m.brume ? 'Sable en suspension : on y voit mal et le moteur s’encrasse.' : 'Vue bouchée : mieux vaut ne pas attaquer.'); if (m.temp > 33) c.push('Forte chaleur : pneus, moteur et pilote fatiguent plus vite.'); if (m.nuit) c.push('Probablement de nuit : l’éclairage compte.');
+  if (q.surf[0] > 0.35) c.push('Sable : les pneus durs s’enfoncent, le moteur force et boit.'); if (q.surf[2] > 0.3) c.push('Roche : les flancs des pneus souffrent, les crevaisons sont fréquentes.');
+  if (q.surf[5] > 0.45) c.push('Goudron : ça roule vite et la suspension respire, mais les pneus tendres fondent.'); if (q.rough > 0.45) c.push('Chemin cassant : plus on va vite, plus la suspension et le châssis prennent.');
+  if (m.risquePluie > 0.35) c.push(q.surf[3] + q.surf[4] > 0.25 ? 'La terre peut tourner en boue : l’adhérence s’effondre.' : 'Sol glissant possible.');
+  if (m.risqueVoile > 0.35) c.push(m.sable > m.brume ? 'Sable en suspension : on y voit mal et le moteur s’encrasse.' : 'Vue bouchée possible : le pilote découvre les dangers tard.'); if (m.temp > 33) c.push('Forte chaleur : pneus, moteur et pilote fatiguent plus vite.'); if (m.nuit) c.push('Probablement de nuit : la vitesse dépend de l’éclairage.');
   return c.length ? c : ['Secteur sans piège particulier.'];
 }
 export const difficulte = (n) => h('span.diff', { 'aria-label': `Difficulté ${n} sur 5` }, '●'.repeat(n) + '○'.repeat(5 - n));

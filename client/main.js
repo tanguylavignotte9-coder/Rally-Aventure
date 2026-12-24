@@ -6,6 +6,7 @@ import { vueParcours } from '/ui/parcours.js';
 import { vuePreparer } from '/ui/preparer.js';
 import { vueDirect } from '/ui/direct.js';
 import { vueWiki } from '/ui/wiki.js';
+import { enAttente } from '/ui/dilemmes.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
 globalThis.app = app;
@@ -26,7 +27,7 @@ app.aller = (n) => {
 };
 function dessinerOnglets() {
   const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', 'wiki'];
-  $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? 'Stratégie' : VUES[k][0])));
+  $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? 'Stratégie' : VUES[k][0], k === 'direct' && enAttente(app) && h('i.pastille', { role: 'img', 'aria-label': 'décision à prendre' }))));
 }
 
 // ---- Connexion ----
@@ -40,7 +41,7 @@ function connecter() {
     const m = JSON.parse(data);
     if (m.t === 'course') recevoirCourse(m);
     else if (m.t === 'live') { app.live = m; app.T = m.T; app.meta.vitesse = m.v; app.dire('live', m); statut(); }
-    else if (m.t === 'moi') { app.moi = m; app.dire('moi', m); }
+    else if (m.t === 'moi') { const avant = app.moi, cle = (x) => x?.dilemmes?.filter((d) => !d.choix).map((d) => d.genre).join() ?? ''; app.moi = m; if (cle(avant) !== cle(m)) { dessinerOnglets(); if (enAttente(app) && cle(m).length > cle(avant).length) toast('Ton équipage a besoin d’une décision.'); } app.dire('moi', m); }
     else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); }
     else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); }
     else if (m.t === 'refus') { if (m.txt) app.dire('refus', m.txt); else { localStorage.removeItem('jeton'); portail('Le serveur a redémarré et les comptes ont été effacés. Recrée le tien pour continuer.'); } }
