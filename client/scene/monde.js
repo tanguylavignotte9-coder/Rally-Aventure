@@ -1,7 +1,7 @@
 // Monde 3D : relief par tuiles, ruban de route, décor, ciel. L'origine flotte avec la caméra
 // (le parcours fait plus de 1000 km, bien trop pour la précision des cartes graphiques).
 import * as T from 'three';
-import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger } from '/shared/route.js';
+import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger, dangerEn, creux } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
@@ -161,8 +161,8 @@ export class Monde {
     this.mLum = new T.MeshBasicMaterial({ color: '#26343a' }); this.mFeu = new T.MeshBasicMaterial({ vertexColors: true });
     const degr = (f) => toile(64, 64, (x) => { const im = x.createImageData(64, 64); for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const k = (j * 64 + i) * 4; im.data.set([255, 255, 255, 255 * clamp(f((i - 31.5) / 32, (j - 31.5) / 32), 0, 1)], k); } x.putImageData(im, 0, 0); });
     this.mPool = new T.MeshBasicMaterial({ map: degr((x, y) => (1 - Math.hypot(x, y)) ** 1.6), color: '#ffd9a0', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }); this.modeles.pool = new T.PlaneGeometry(17, 17).rotateX(-Math.PI / 2); this.garde.add(this.modeles.pool);
-    this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
-    this.partages = new Set([...this.mRoute, this.mSol, this.mBas, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mFil, this.mObst, this.mPierre]);
+    this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mCrue = this.mEau.clone(); this.mCrue.color.set('#6b5236'); this.mCrue.opacity = 0.96; this.mCrue.roughness = 0.55; this.mCrue.envMapIntensity = 0.12; this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
+    this.partages = new Set([...this.mRoute, this.mSol, this.mBas, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mCrue, this.mFil, this.mObst, this.mPierre]);
     this.tournants = new Set();
     this.lieux = [{ s: LIGNE_DEPART, k: 'arche', t: 'DÉPART' }, { s: R.total - 12, k: 'arche', t: 'ARRIVÉE' }, ...R.secteurs.slice(1).map((q) => ({ s: q.s0, k: R.bivouacs.some((b) => b.secteur === q.i) ? 'bivouac' : 'arche', t: R.bivouacs.some((b) => b.secteur === q.i) ? q.nom.toUpperCase() : `PASSAGE ${q.i}` }))];
     this.lieux.forEach((l) => (l.i = clamp(Math.round(l.s / STEP), 0, R.N - 1)));
@@ -251,7 +251,19 @@ export class Monde {
     for (let i = a; i < b && i + 10 < R.N; i += 10) { const A = pot(i), B = pot(i + 10); if (!A) continue; out.push(['poteau', ...A.p]); if (!B || B.c !== A.c) continue; const dz = [-0.95, 0, 0.95]; for (const o of dz) { const E = [A.p, B.p].map((p, k) => { const th = R.TH[i + k * 10]; return [p[0] - Math.sin(th) * o - base.x, p[1] + 8.05 - base.y, p[2] + Math.cos(th) * o - base.z]; }); for (let k = 0; k < 6; k++) for (const u of [k / 6, (k + 1) / 6]) fils.push(lerp(E[0][0], E[1][0], u), lerp(E[0][1], E[1][1], u) - 3.4 * u * (1 - u), lerp(E[0][2], E[1][2], u)); } }
     if (fils.length) { const f = new T.BufferGeometry(); f.setAttribute('position', new T.Float32BufferAttribute(fils, 3)); g.add(new T.LineSegments(f, this.mFil)); }
     for (const d of this.dansTranche(R.dangers, a, b)) if (d.forme === 'gue') g.add(this.eau(d, base)); else if (d.forme !== 'pont') g.add(this.obstacle(d, base));
+    const sil = this.sillons(a, b, base); if (sil) g.add(sil);
     this.assembler(g, out, base); this.g.add(g); return g;
+  }
+  /** Ornières creusées par les voitures déjà passées : deux sillons sombres le long de la trajectoire, d'autant plus marqués qu'ils ralentissent. */
+  sillons(a, b, base) {
+    const R = this.route, v = this.vie; if (!v?.passees) return null; const c = { hum: v.hum, passees: v.passees(a * STEP) }, P = [], K = [], U = [], I = [], H = [0.45, 0.4, 0.32];
+    for (const cote of [-0.85, 0.85]) for (let i = a; i <= b; i++) {
+      const f = this.aire(i) || dangerEn(R, i) ? 0 : creux(R.SF[i], c) * 7.5, coul = COUL_ROUTE[R.SF[i]], n = P.length / 3;
+      for (const [e, o] of [[-0.42, 0], [-0.16, 1], [0.16, 1], [0.42, 0]]) { const d = clamp(R.LINE[i] + cote + e + 0.12 * noise1(i / 3, 17 + cote), -R.HW[i], R.HW[i]), p = this.chaussee(i * STEP, d); P.push(p[0] - base.x, p[1] + (o ? 0.008 : 0.02) - base.y, p[2] - base.z); U.push(d / 9, (i * STEP) / 9); for (let q = 0; q < 3; q++) K.push(coul[q] * H[q] * (0.85 + 0.3 * hash2(i, q, 5))); K.push(o * Math.min(0.85, f)); }
+      if (i < b) for (let j = 0; j < 3; j++) I.push(n + j, n + j + 1, n + j + 4, n + j + 1, n + j + 5, n + j + 4);
+    }
+    if (!K.some((x, k) => k % 4 === 3 && x > 0.03)) return null;
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(K, 4)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const m = new T.Mesh(g, this.mObst); m.receiveShadow = true; m.renderOrder = 1; return m;
   }
   dansTranche(l, a, b) { return l.filter((d) => d.s >= a * STEP && d.s < b * STEP); }
   gue(s) { const D = (this.gues ??= this.route.dangers.filter((d) => /gué/i.test(d.type))); let a = 0, b = D.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (D[m].s <= s) a = m; else b = m - 1; } return D[a] && s >= D[a].s && s < D[a].s + Math.max(D[a].len, 12); }
@@ -283,9 +295,10 @@ export class Monde {
     return g;
   }
   eau(d, base) {
+    const niv = 0.3 * (this.vie?.crue ?? 0); // l'eau monte avec la crue et déborde sur les bords
     const R = this.route, i0 = Math.round(d.s / STEP) - 1, n = Math.max(3, d.len / STEP) + 1, P = [], U = [], I = [];
-    for (let k = 0; k <= n; k++) { const i = clamp(i0 + k, 0, R.N - 1), sx = -Math.sin(R.TH[i]), sz = Math.cos(R.TH[i]); for (let j = 0; j <= 4; j++) { const e = (j / 4 - 0.5) * 2 * (R.HW[i] + 2.6), h = Math.abs(e) > R.HW[i] ? talus(Math.abs(e) - R.HW[i]) : 0; P.push(R.X[i] + sx * e - base.x, R.Y[i] + h + 0.045 - base.y, R.Z[i] + sz * e - base.z); U.push(j / 4, k / n); if (k < n && j < 4) { const q = k * 5 + j; I.push(q, q + 1, q + 5, q + 1, q + 6, q + 5); } } }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const m = new T.Mesh(g, this.mEau); m.receiveShadow = true; return m;
+    for (let k = 0; k <= n; k++) { const i = clamp(i0 + k, 0, R.N - 1), sx = -Math.sin(R.TH[i]), sz = Math.cos(R.TH[i]); for (let j = 0; j <= 4; j++) { const e = (j / 4 - 0.5) * 2 * (R.HW[i] + 2.6 + 4 * niv), h = Math.abs(e) > R.HW[i] ? talus(Math.abs(e) - R.HW[i]) : 0; P.push(R.X[i] + sx * e - base.x, R.Y[i] + (niv > 0.03 ? (k === 0 || k === n || j === 0 || j === 4 ? -0.12 : 0.045 + niv) : h + 0.045) - base.y, R.Z[i] + sz * e - base.z); U.push(j / 4, k / n); if (k < n && j < 4) { const q = k * 5 + j; I.push(q, q + 1, q + 5, q + 1, q + 6, q + 5); } } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const m = new T.Mesh(g, niv > 0.12 ? this.mCrue : this.mEau); m.receiveShadow = true; return m;
   }
 
   // ---- Ciel et lumière ----

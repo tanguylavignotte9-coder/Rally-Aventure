@@ -1,10 +1,10 @@
 // Simulateur de stratégie : parcourt toute la course en une fraction de seconde
 // avec les mêmes formules d'adhérence, d'usure et d'arrêt que la course réelle.
-import { STEP, racingLine, SECTEURS_PAR_ETAPE } from './route.js';
+import { STEP, racingLine, SECTEURS_PAR_ETAPE, creux, dangerEn, eauGue } from './route.js';
 import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
-import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES } from './regles.js';
+import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES, TERRAIN } from './regles.js';
 
 const G = M.G;
 /** Part des virages risqués où une erreur trop optimiste finit vraiment dehors (constatée en course). */
@@ -14,14 +14,14 @@ const TRACE_MOYENNE = (TRACES.ouvreur + 3 * TRACES.suivi) / 4;
 /** Écart moyen constaté entre ce calcul et la conduite réelle (fautes, trafic, trajectoire imparfaite). */
 export const CALAGE = 1.02;
 
-export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0, etat = null, vraieMeteo = false, maintenant = null } = {}) {
+export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0, etat = null, vraieMeteo = false, maintenant = null, passees = TERRAIN.moyenne } = {}) {
   racingLine(route);
   const e = etat ? structuredClone(etat) : M.etatInitial(f, setup);
   if (!etat) e.pr = plan.secteurs[0].pr;
-  const { KL, RO, SF, GR, KV, N } = route, st = 2, ds = st * STEP;
+  const { KL, SF, GR, KV, TH, N } = route, st = 2, ds = st * STEP;
   const secteurs = [], arrets = [], alertes = [], reglages = [];
   let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, pressions = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
-  const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), c = {}, now = maintenant ?? heureDepart;
+  const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), RO = new Float32Array(VL.length * st + 2), c = { passees }, now = maintenant ?? heureDepart;
   // Comme en course : au seuil d'urgence, l'équipage répare au bord du chemin
   const seuil = Math.min(0.985, Math.max(0.6, plan.regles.urgence / 100));
   const secourir = (q) => {
@@ -49,26 +49,28 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
     for (let bl = 0; bl < blocs; bl++) {
       const i0 = a + Math.floor((n * bl) / blocs), i1 = a + Math.floor((n * (bl + 1)) / blocs), h = heureDepart + t / 3600;
       const m = vraieMeteo ? meteo(route, i0 * ds, h, _m) : prevision(route, i0 * ds, h, now);
-      c.hum = m.humide; c.pluie = m.pluie; c.nuit = m.nuit; c.temp = m.temp; c.voile = m.voile; c.sable = m.sable; humide += c.hum / blocs; voile += c.voile / blocs;
+      c.hum = m.humide; c.pluie = m.pluie; c.nuit = m.nuit; c.temp = m.temp; c.voile = m.voile; c.sable = m.sable; c.crue = m.crue; c.vent = m.vent; c.dir = m.dir; c.alt = m.alt; humide += c.hum / blocs; voile += c.voile / blocs;
       al = M.allureTenue(plan, q.i, c); A = M.ALLURES[al]; doute += (vraieMeteo ? 0 : m.risque * (1 - m.risque)) / blocs / route.secteurs.length;
+      // Dureté du chemin dans son état du moment : gués en crue, ornières creusées par les autres
+      const O = i0 * st, trou = TERRAIN.ornieres.map((_, si) => creux(si, c)); for (let j = O; j <= Math.min(N - 1, i1 * st + 1); j++) { const g = route.DG[j] ? dangerEn(route, j) : null; RO[j - O] = g && !g.libre && g.forme === 'gue' ? route.RO[j] + TERRAIN.gue * c.crue : route.RO[j] + trou[SF[j]]; }
       for (let i = i0; i <= i1; i++) {
         const j = i * st, k = Math.max(Math.abs(KL[j]), Math.abs(KL[j + 1] || 0));
-        VL[i - i0] = M.vLimite(f, e, al, pr, Math.max(RO[j], RO[j + 1] || 0), Math.min(KV[j], KV[j + 1] || 0), SF[j], k, c);
+        VL[i - i0] = M.vLimite(f, e, al, pr, Math.max(RO[j - O], RO[j + 1 - O] || 0), Math.min(KV[j], KV[j + 1] || 0), SF[j], k, c);
       }
       const muB = 0.55 * (A.grip / 0.77) * G;
-      for (let i = i1 - i0 - 1; i >= 0; i--) { const w = Math.sqrt(VL[i + 1] ** 2 + 2 * muB * M.adherence(f, e, SF[(i0 + i) * st], pr, c.hum) * ds); if (w < VL[i]) VL[i] = w; }
+      for (let i = i1 - i0 - 1; i >= 0; i--) { const w = Math.sqrt(VL[i + 1] ** 2 + 2 * muB * M.adherence(f, e, SF[(i0 + i) * st], pr, c) * ds); if (w < VL[i]) VL[i] = w; }
       const pr0 = M.risqueSortie(f, e, al, c), pv = pr0 * PART_SORTIE, vs = Math.exp(M.marge(f, e, al) / 2); let elan = v; risque += pr0 / blocs;
-      const W = M.masse(f, e); for (let i = i0; i < i1; i++) {
-        const j = i * st, si = SF[j], mu = M.adherence(f, e, si, pr, c.hum), rr = M.roulement(e, si, pr, c.hum, RO[j]);
-        const P = M.puissance(f, e) * A.gaz, res = W * G * (rr + GR[j]) + 0.6 * f.cda * v * v;
+      const W = M.masse(f, e), Pm = M.puissance(f, e, c); for (let i = i0; i < i1; i++) {
+        const j = i * st, si = SF[j], mu = M.adherence(f, e, si, pr, c), ro = RO[j - O], rr = M.roulement(e, si, pr, c.hum, ro) + (route.DG[j] ? eauGue(route, j, c) : 0);
+        const P = Pm * A.gaz, res = W * G * (rr + GR[j]) + M.trainee(f, v, M.ventFace(c, TH[j]));
         const Fmax = Math.min(P / Math.max(v, 4), mu * W * G * (f.mot === 4 ? 0.95 : 0.55));
         const cible = VL[i - i0 + 1];
         let F = Fmax, v2 = v * v + (2 * ds * (F - res)) / W;
         if (v2 > cible * cible) { v2 = cible * cible; F = clamp((W * (v2 - v * v)) / (2 * ds) + res, 0, Fmax); }
-        const vn = Math.sqrt(Math.max(v2, 4)), vm = (v + vn) / 2, dt = ds / vm, load = clamp((F * vm) / (M.puissance(f, e)), 0, 1);
+        const vn = Math.sqrt(Math.max(v2, 4)), vm = (v + vn) / 2, dt = ds / vm, load = clamp((F * vm) / Pm, 0, 1);
         const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * W * G)), 0, 1);
-        M.user(f, e, al, pr, si, RO[j], c, vm, u, load, dt);
-        pc += M.risqueCrevaison(e, al, pr, si, RO[j], vm) * ds;
+        M.user(f, e, al, pr, si, ro, c, vm, u, load, dt);
+        pc += M.risqueCrevaison(e, al, pr, si, ro, vm) * ds;
         if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ type: 'seche', i: q.i }); }
         t += dt * CALAGE; v = vn; uMax = Math.max(uMax, u);
         // Un virage n'est risqué que si l'on y arrive assez vite pour en sortir

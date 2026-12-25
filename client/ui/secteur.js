@@ -4,6 +4,7 @@ import { STEP, SURFACES } from '/shared/route.js';
 import { relatif } from '/shared/echelles.js';
 import { niveau } from './jauges.js';
 import { prevision, tempsPrevu } from '/shared/weather.js';
+import { TERRAIN } from '/shared/regles.js';
 
 /** Météo attendue au passage de l'équipe dans le secteur. */
 export function previsions(app, q) {
@@ -15,9 +16,20 @@ export function traits(route, q) {
   const S = route.secteurs, moy = (f) => S.reduce((t, x) => t + f(x), 0) / S.length, L = [['Virages serrés', (x) => x.virages], ['Dangers', (x) => x.dangers + 2 * x.dangers3], ['Montées', (x) => x.deniv], ['Chemin abîmé', (x) => x.rough]], M = ['très peu', 'peu', 'moyen', 'beaucoup', 'énormément'];
   return h('div.niveaux', {}, L.map(([nom, f]) => { const n = relatif(f(q), moy(f)); return niveau(nom, n, M[n - 1], { ton: n > 4 ? 'mauvais' : n > 3 ? 'moyen' : 'neutre', aide: 'Comparé à la moyenne de ce parcours' }); }));
 }
+/** Vent par rapport à la route entre deux points, en mots ; vide s'il ne compte pas. */
+export function ventRoute(route, m, s0, s1) {
+  if (m.vent < 0.5) return ''; const i = Math.round(s0 / STEP), j = Math.min(route.N - 1, Math.round(s1 / STEP)), c = Math.cos(m.dir - Math.atan2(route.Z[j] - route.Z[i], route.X[j] - route.X[i])), fort = m.vent > 0.8 ? 'fort vent' : 'vent';
+  return c < -0.5 ? `${fort} de face` : c > 0.5 ? `${fort} dans le dos` : `${fort} de côté`;
+}
+export const HAUT = 1500; // m : au-dessus, le moteur le sent
+export const nbGues = (route, q) => route.dangers.filter((d) => d.forme === 'gue' && d.s >= q.s0 && d.s < q.s1).length;
 /** Les notes du copilote : ce que le terrain et la météo provoquent, sans dire quoi faire. */
-export function conseils(q, m) {
-  const c = [];
+export function conseils(q, m, route) {
+  const c = [], n = nbGues(route, q), v = ventRoute(route, m, q.s0, q.s1);
+  if (n && m.crue > TERRAIN.haute * 0.6) c.push(`${n > 1 ? `${n} gués` : 'Un gué'} à passer : l’eau peut être ${m.crue > TERRAIN.haute ? 'haute' : 'assez haute'}. Elle monte après la pluie, puis redescend.`);
+  if (v.includes('face')) c.push('Vent de face : moins de vitesse de pointe, plus d’essence.'); else if (v.includes('dos')) c.push('Vent dans le dos : la voiture file, mais la poussière des autres retombe lentement.');
+  if (m.alt > HAUT) c.push('Haut plateau : l’air rare essouffle le moteur, mais la fraîcheur le ménage.');
+  if (m.humide > 0.3 && q.surf[0] + q.surf[3] > 0.45) c.push('Sol meuble et humide : chaque voiture qui passe creuse les ornières.');
   if (q.surf[0] > 0.35) c.push('Sable : les pneus durs s’enfoncent, le moteur force et boit.'); if (q.surf[2] > 0.3) c.push('Roche : les flancs des pneus souffrent, les crevaisons sont fréquentes.');
   if (q.surf[5] > 0.45) c.push('Goudron : ça roule vite et la suspension respire, mais les pneus tendres fondent.'); if (q.rough > 0.45) c.push('Chemin cassant : plus on va vite, plus la suspension et le châssis prennent.');
   if (m.risquePluie > 0.35) c.push(q.surf[3] + q.surf[4] > 0.25 ? 'La terre peut tourner en boue : l’adhérence s’effondre.' : 'Sol glissant possible.');

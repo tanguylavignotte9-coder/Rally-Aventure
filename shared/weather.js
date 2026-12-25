@@ -1,8 +1,8 @@
 // Météo : des masses de pluie qui se déplacent, du brouillard, du vent de sable, un sol qui sèche plus ou moins vite, le jour et la nuit.
 // Tout est calculé à partir de la graine, du kilomètre et de l'heure : le serveur, les navigateurs et le simulateur voient le même temps.
 import { noise2, noise1, smooth, clamp, lerp } from './rng.js';
-import { BIOMES, STEP } from './route.js';
-import { SOLEIL, METEO } from './regles.js';
+import { BIOMES, STEP, altitude } from './route.js';
+import { SOLEIL, METEO, TERRAIN } from './regles.js';
 
 /** Pluie en un point (km, h), de 0 à 1. Les masses dérivent dans le sens de la course. */
 function averse(route, km, h) {
@@ -24,9 +24,12 @@ export function meteo(route, s, heure, out = {}) {
   // Le sol sèche vite au soleil et au vent, lentement la nuit
   const tau = lerp(METEO.sechage[0], METEO.sechage[1], clamp(0.6 * Math.max(0, out.soleil) + 0.5 * souffle, 0, 1));
   out.humide = out.pluie; for (const r of RETARDS) { const p = averse(route, km, heure - r); if (p > 0) out.humide = Math.max(out.humide, p * Math.exp(-r / tau)); }
+  // Les gués montent après la pluie, avec retard, et redescendent en quelques heures
+  out.crue = 0; for (const [r, p] of TERRAIN.montee) out.crue = Math.max(out.crue, p * averse(route, km, heure - r));
   out.vent = clamp(souffle + 0.35 * out.pluie, 0, 1);
+  out.dir = 1.4 * Math.PI * noise1(km / 200 + heure / 8, seed + 76); // sens dans lequel souffle le vent, en radians comme le cap de la route
   out.nuages = clamp(0.5 + 0.8 * noise2((km - METEO.derive * heure) / 160, heure / 5, seed + 71) + 0.4 * out.pluie, 0, 1);
-  out.temp = 22 + rt + 10 * noise1(km / 300, seed + 73) + 11 * Math.sin(((h24 - 9.5) / 24) * 2 * Math.PI) - 8 * out.humide;
+  out.temp = 22 + rt + 10 * noise1(km / 300, seed + 73) + 11 * Math.sin(((h24 - 9.5) / 24) * 2 * Math.PI) - 8 * out.humide - TERRAIN.froid * ((out.alt = altitude(route, s)) - TERRAIN.tempere);
   // Brouillard : nuit et petit matin, air calme, mieux encore après la pluie. Vent de sable : vent fort sur sol sec
   const frais = 1 - smooth(0.05, 0.5, out.soleil);
   out.brume = frais * rb * smooth(0.2, 0.75, noise2(km / 75, heure / 3.5, seed + 75) + 0.35 * out.humide + 0.35 - 0.6 * souffle) * (1 - 0.6 * out.pluie);
@@ -49,15 +52,15 @@ export const TEMPS = [
 ];
 export const temps = (m) => TEMPS.find((t) => t.si(m));
 
-const _m = {};
+const _m = {}, FLOUES = ['pluie', 'humide', 'nuages', 'brume', 'sable', 'crue'];
 /**
  * Prévision pour l'heure `heure`, faite à l'heure `maintenant`. Plus l'échéance est lointaine, plus elle est étalée dans le temps, et plus l'horaire
  * annoncé peut être faux. risque : part des scénarios où le sol est mouillé ou la vue bouchée ; confiance : de 0 à 1 ; le reste est une moyenne.
  */
 export function prevision(route, s, heure, maintenant) {
   const loin = Math.max(0, heure - maintenant), large = Math.min(METEO.flouMax, METEO.flou[0] + METEO.flou[1] * loin), faux = large * 0.7 * noise2(s / 120000, 0.5, route.seed + 99);
-  const out = meteo(route, s, heure, {}); for (const k of ['pluie', 'humide', 'nuages', 'brume', 'sable']) out[k] = 0; let mouille = 0, bouche = 0;
-  for (let k = -2; k <= 2; k++) { const m = meteo(route, s, heure + faux + (k * large) / 2, _m); for (const c of ['pluie', 'humide', 'nuages', 'brume', 'sable']) out[c] += m[c] / 5; mouille += m.humide > 0.35 ? 0.2 : 0; bouche += m.voile > 0.4 ? 0.2 : 0; }
+  const out = meteo(route, s, heure, {}); for (const k of FLOUES) out[k] = 0; let mouille = 0, bouche = 0;
+  for (let k = -2; k <= 2; k++) { const m = meteo(route, s, heure + faux + (k * large) / 2, _m); for (const c of FLOUES) out[c] += m[c] / 5; mouille += m.humide > 0.35 ? 0.2 : 0; bouche += m.voile > 0.4 ? 0.2 : 0; }
   out.voile = Math.max(out.brume, out.sable); out.risquePluie = mouille; out.risqueVoile = bouche; out.risque = Math.max(mouille, bouche); out.confiance = clamp(1 - loin / METEO.confiance, 0, 1);
   return out;
 }

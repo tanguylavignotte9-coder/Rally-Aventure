@@ -29,6 +29,7 @@ export function equipeBot(route, n, rand, opts) {
   const [A, B] = essais, setup = temps(A) <= temps(B) ? A : B, f = fiche(setup);
   const plan = planConseille(route, f, setup, x < 0.22 ? 'prudent' : x < 0.72 ? 'equilibre' : 'attaque', opts);
   if (rand() < 0.35) plan.regles.duel = 'defendre';
+  plan.depart = ['devant', 'milieu', 'derriere'][Math.floor(rand() * 3)];
   plan.regles.pari = x < 0.72 ? 'prevision' : 'sec'; plan.regles.meteo = x < 0.4 ? 1 : 0;
   return { setup, f, plan, audace: rand() };
 }

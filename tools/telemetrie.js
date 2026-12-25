@@ -23,7 +23,7 @@ for (let b = 0; b < n; b++) {
     if (virage) {
       tot.virage++; const lim = M.vLimite(c.f, c.e, c.allure(R), 1, route.RB[i], route.KV[i], route.SF[i], Math.max(Math.abs(route.KL[i]), kl), c.c);
       if (v < 0.72 * lim) { tot.lent++; S.l++; } if (c.frein > 0.15 && c.glisse > 0.08) tot.freinVirage++;
-      tot.lat += Math.abs(c.ay) / (M.adherence(c.f, c.e, route.SF[i], 1, c.c.hum) * M.G); tot.nlat++;
+      tot.lat += Math.abs(c.ay) / (M.adherence(c.f, c.e, route.SF[i], 1, c.c) * M.G); tot.nlat++;
       ev ??= { s: c.s, b, g: 0, r: 9 }; ev.g = Math.max(ev.g, c.glisse); ev.r = Math.min(ev.r, v / lim); ev.v = v;
     } else if (ev) { pires.push(ev); ev = null; }
   }

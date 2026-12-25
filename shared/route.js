@@ -1,7 +1,7 @@
 // Génération du parcours : tracé, relief, surfaces, roadbook. Tout découle de la graine.
 // Le tracé avance toujours vers l'est (x croissant) : il ne se recoupe jamais.
 import { sin, cos, exp, pow } from './exact.js'; // jamais Math.sin, Math.cos, Math.exp ni ** ici : ils varient d'un navigateur à l'autre
-import { COURSE } from './regles.js';
+import { COURSE, TERRAIN } from './regles.js';
 import { nommer } from './lieux.js';
 import { rng, noise1, noise2, clamp, lerp, smooth } from './rng.js';
 
@@ -35,15 +35,15 @@ export const BIOMES = [
 
 /**
  * Caractère d'une course, tiré avec la graine : une dominante, jamais un seul paysage. poids : fréquence de chaque région, dans l'ordre de BIOMES
- * (toutes présentes). Climat : pluie déplace le seuil des averses, temp en degrés, vent et brume renforcent ou calment.
+ * (toutes présentes). Climat : pluie déplace le seuil des averses, temp en degrés, vent et brume renforcent ou calment, haut élève les plateaux.
  */
 export const CARACTERES = [
-  { id: 'desert', nom: 'Grand désert', dit: 'Du sable, de longues pistes et de la chaleur.', poids: [5, 4, 1, 1, 1, 2, 1, 1, 1], pluie: -0.16, temp: 5, vent: 0.12, brume: 0.4 },
-  { id: 'montagne', nom: 'Haute route', dit: 'Des cols, des gorges, du froid et du brouillard.', poids: [1, 1, 2, 6, 3, 1, 1, 2, 1], pluie: 0.03, temp: -4, vent: -0.05, brume: 1.25 },
-  { id: 'boue', nom: 'Terres de pluie', dit: 'De la terre partout, et un ciel menaçant.', poids: [1, 1, 1, 1, 1, 1, 5, 6, 1], pluie: 0.15, temp: -1, vent: -0.05, brume: 1.1 },
-  { id: 'vitesse', nom: 'Lignes droites', dit: 'Des routes rapides, des plaines et des lacs salés.', poids: [1, 3, 1, 1, 1, 5, 1, 1, 6], pluie: 0, temp: 0, vent: 0.05, brume: 0.9 },
-  { id: 'pierre', nom: 'Pays de pierre', dit: 'De la roche et des chemins qui cassent les voitures.', poids: [1, 2, 7, 2, 4, 1, 1, 1, 1], pluie: -0.05, temp: 2, vent: 0, brume: 0.7 },
-  { id: 'traversee', nom: 'Grande traversée', dit: 'Un peu de tout, sans dominante.', poids: [2, 2, 2, 2, 2, 2, 2, 2, 2], pluie: 0, temp: 0, vent: 0, brume: 1 },
+  { id: 'desert', nom: 'Grand désert', dit: 'Du sable, de longues pistes et de la chaleur.', poids: [5, 4, 1, 1, 1, 2, 1, 1, 1], pluie: -0.16, temp: 5, vent: 0.12, brume: 0.4, haut: -0.1 },
+  { id: 'montagne', nom: 'Haute route', dit: 'Des cols, des gorges, du froid et du brouillard.', poids: [1, 1, 2, 6, 3, 1, 1, 2, 1], pluie: 0.03, temp: -4, vent: -0.05, brume: 1.25, haut: 0.35 },
+  { id: 'boue', nom: 'Terres de pluie', dit: 'De la terre partout, et un ciel menaçant.', poids: [1, 1, 1, 1, 1, 1, 5, 6, 1], pluie: 0.15, temp: -1, vent: -0.05, brume: 1.1, haut: -0.1 },
+  { id: 'vitesse', nom: 'Lignes droites', dit: 'Des routes rapides, des plaines et des lacs salés.', poids: [1, 3, 1, 1, 1, 5, 1, 1, 6], pluie: 0, temp: 0, vent: 0.05, brume: 0.9, haut: 0 },
+  { id: 'pierre', nom: 'Pays de pierre', dit: 'De la roche et des chemins qui cassent les voitures.', poids: [1, 2, 7, 2, 4, 1, 1, 1, 1], pluie: -0.05, temp: 2, vent: 0, brume: 0.7, haut: 0.15 },
+  { id: 'traversee', nom: 'Grande traversée', dit: 'Un peu de tout, sans dominante.', poids: [2, 2, 2, 2, 2, 2, 2, 2, 2], pluie: 0, temp: 0, vent: 0, brume: 1, haut: 0.05 },
 ];
 
 export const NB_SECTEURS = 24, SECTEURS_PAR_ETAPE = 3;
@@ -182,11 +182,17 @@ export const FORMES = {
 const durete = (g) => (g.forme === 'pont' ? 0 : g.forme === 'gue' ? 0.45 + 0.2 * g.niveau : 0.45 + 0.3 * g.niveau);
 /** Danger présent au point i du tracé, ou null. */
 export const dangerEn = (route, i) => (route.DG[i] ? route.dangers[route.DG[i] - 1] : null);
-/** Dureté du chemin au point i, à l'écart d de l'axe : un danger d'un seul côté ne gêne que ceux qui roulent dedans. */
-export function rugosite(route, i, d) {
-  const g = dangerEn(route, i); if (!g) return route.RB[i];
-  return g.libre && !(g.w && Math.abs(d - g.c) < g.w / 2 + 0.75) ? route.RB[i] : Math.max(route.RB[i], durete(g));
+/** Altitude en mètres. Les plateaux montent sur des centaines de kilomètres : la pente est insensible, le tracé ne la contient pas. */
+export const altitude = (route, s) => Math.max(0, 200 + route.Y[Math.min(route.N - 1, Math.round(s / STEP))] + TERRAIN.plateau * smooth(-0.3, 0.75, noise1(s / 330e3, route.seed + 81) + route.caractere.haut));
+/** Dureté ajoutée par les ornières que les voitures précédentes ont creusées. c : { hum, passees }. */
+export const creux = (si, c) => (c?.passees ? TERRAIN.ornieres[si] * Math.min(1, c.passees / TERRAIN.passages) * (TERRAIN.sec + (1 - TERRAIN.sec) * c.hum) : 0);
+/** Dureté du chemin au point i, à l'écart d de l'axe : un danger d'un seul côté ne gêne que ceux qui roulent dedans. c, facultatif : état du terrain (crue, passages, humidité). */
+export function rugosite(route, i, d, c = null) {
+  const fond = route.RB[i] + creux(route.SF[i], c), g = dangerEn(route, i); if (!g) return fond;
+  return g.libre && !(g.w && Math.abs(d - g.c) < g.w / 2 + 0.75) ? fond : Math.max(fond, durete(g) + (g.forme === 'gue' && c?.crue ? TERRAIN.gue * c.crue : 0));
 }
+/** Résistance de l'eau dans un gué, en part du poids. */
+export const eauGue = (route, i, c) => { const g = dangerEn(route, i); return g?.forme === 'gue' ? TERRAIN.eau[0] + (TERRAIN.eau[1] - TERRAIN.eau[0]) * (c.crue || 0) : 0; };
 /** Relief des dangers, en mètres au-dessus de la chaussée. Le même calcul sert aux suspensions et au dessin : ce qui secoue se voit. */
 export function reliefDanger(g, u, d) {
   if (!g || u < 0 || u > g.len || g.forme === 'pont' || g.forme === 'gue') return 0;

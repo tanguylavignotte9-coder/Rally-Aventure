@@ -21,15 +21,16 @@ const EFFETS = { kw: 'puissance', usure: 'usure du moteur', conso: 'consommation
 /** Effets chiffrés d'une option, prêts à afficher. */
 export function effets(o) {
   const l = []; for (const k in EFFETS) { const p = Math.round(((o[k] ?? 1) - 1) * 1000) / 10; if (p) l.push(`${EFFETS[k]} ${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`); }
+  if (o.air) l.push(`${o.air > 1 ? 'plus' : 'moins'} sensible à l’altitude (${o.air > 1 ? '+' : '−'}${Math.round(Math.abs(o.air - 1) * 100)} %)`);
   if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.brume && o.brume !== 1) l.push(`gêne du brouillard${o.brume > 1 ? ' et, la nuit, de la poussière' : ''} ${o.brume > 1 ? '+' : '−'}${Math.round(Math.abs(o.brume - 1) * 100)} %`); if (o.kg) l.push(`+${o.kg} kg`);
   return l.join(', ');
 }
 // Chaque option forte a un défaut : aucune n'est bonne sur tous les parcours (vérifié par `npm run meta`).
 export const OPTIONS = {
   moteur: { nom: 'Préparation moteur', choix: [
-    opt('fiable', 'Endurance', 0, 'Moins puissant, mais sobre et rarement en panne.', { kw: 0.8, usure: 0.85, conso: 0.95 }),
+    opt('fiable', 'Endurance', 0, 'Moins puissant, mais sobre, rarement en panne et peu sensible à l’altitude.', { kw: 0.8, air: 0.5, usure: 0.85, conso: 0.95 }),
     opt('standard', 'Standard', 25, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
-    opt('course', 'Course', 50, 'Très puissant. Boit davantage, chauffe et tombe plus souvent en panne.', { kw: 1.28, usure: 1.25, conso: 1.06 }) ] },
+    opt('course', 'Course', 50, 'Très puissant. Boit davantage, chauffe, tombe plus souvent en panne et s’essouffle en altitude.', { kw: 1.28, air: 1.4, usure: 1.25, conso: 1.06 }) ] },
   suspension: { nom: 'Suspension', choix: [
     opt('route', 'Ferme', 40, 'Précise en virage. Tape dès que le chemin se dégrade.', { travel: 0.95, grip: 1.05 }),
     opt('mixte', 'Mixte', 25, 'Entre les deux.', { travel: 1, grip: 1 }),
@@ -90,7 +91,7 @@ export function fiche(setup) {
     cda: v.cda, vmax: v.vmax, mot: v.mot, L: v.emp, a: v.emp * (v.mot === 2 ? 0.56 : 0.5), h: 0.72, larg: v.larg, long: v.emp + 1.35,
     travel: v.travel * o.suspension.travel, grip: o.suspension.grip,
     res: Math.round(v.res * o.reservoir.res), conso: v.conso * o.moteur.conso,
-    robust: v.robust, chocs: v.robust * o.protection.robust, usMoteur: o.moteur.usure,
+    robust: v.robust, chocs: v.robust * o.protection.robust, usMoteur: o.moteur.usure, air: o.moteur.air ?? 1,
     nuit: o.phares.nuit, brume: o.phares.brume, rep: o.pieces.rep, secours: setup.secours,
   };
 }

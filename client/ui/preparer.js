@@ -2,7 +2,7 @@
 import { h, duree, minutes, heure, vers } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
-import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES } from '/shared/regles.js';
+import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES, DEPARTS } from '/shared/regles.js';
 import { estimer } from '/shared/estimate.js';
 import { bulletin } from '/shared/weather.js';
 import { cartesDilemmes, cleDilemmes } from './dilemmes.js';
@@ -101,12 +101,13 @@ export function vuePreparer(el, app) {
   const segment = (nom, L, v, f) => h('div.segment', { role: 'group', 'aria-label': nom }, L.map(([k, n]) => h('button', { type: 'button', 'aria-pressed': k === v, onclick: () => { f(k); change(); } }, n)));
   function regles() {
     const r = plan.regles, L = (nom, k, aide) => { const v = CRANS[k].map(([x]) => x).reduce((a, x) => (Math.abs(x - r[k]) < Math.abs(a - r[k]) ? x : a)); return h('div.ligneopt', {}, h('b', {}, nom), segment(nom, CRANS[k], v, (x) => (r[k] = x)), h('p', {}, aide)); };
-    return h('section.panneau', {}, h('div.rang', {}, h('h3', {}, 'Consignes automatiques'), h('button.discret.aide-wiki.pousse', { type: 'button', onclick: () => app.wiki('consignes') }, 'En savoir plus')), h('p.muet.petit', {}, 'L’équipage les applique aux bivouacs réglés sur « Auto », même quand tu n’es pas là.'),
+    const grille = enCourse() ? '' : h('section.panneau', {}, h('h3', {}, 'Place au départ'), h('div.ligneopt', {}, h('b', {}, 'Partir'), segment('Partir', Object.entries(DEPARTS), plan.depart, (x) => (plan.depart = x)), h('p', {}, 'Le classement se fait au temps, la place ne donne donc aucune avance. Devant : pas de poussière et un chemin encore entier, mais pas de traces à suivre et du gravier à balayer. Derrière : l’inverse, avec des ornières profondes si le sol est meuble et mouillé.')));
+    return h('div', { style: 'display:grid;gap:18px' }, grille, h('section.panneau', {}, h('div.rang', {}, h('h3', {}, 'Consignes automatiques'), h('button.discret.aide-wiki.pousse', { type: 'button', onclick: () => app.wiki('consignes') }, 'En savoir plus')), h('p.muet.petit', {}, 'L’équipage les applique aux bivouacs réglés sur « Auto », même quand tu n’es pas là.'),
       L('Changer les pneus', 'pneus', 'Tôt : toujours de bons pneus, mais plus d’arrêts et plus de trains. Tard : l’inverse, avec des crevaisons.'), L('Réparer', 'reparer', 'Réparer tôt prend peu de temps à chaque fois. Attendre fait perdre de la vitesse et risque la casse.'), L('Se reposer', 'repos', 'Un pilote fatigué fait des fautes. Le repos se prend pendant les réparations.'), L('Arrêt d’urgence', 'urgence', 'Quand réparer tout de suite au bord du chemin, bien plus lentement qu’au bivouac.'),
       h('div.ligneopt', {}, h('b', {}, 'Voiture plus rapide derrière'), h('div.segment', {}, [['fairplay', 'Laisser passer vite'], ['defendre', 'Défendre']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': r.duel === k, onclick: () => { r.duel = k; change(); } }, n))), h('p', {}, r.duel === 'fairplay' ? 'Moins de temps et de risques perdus en bagarre.' : 'Le pilote garde sa trajectoire bien plus longtemps, avec plus de risque de contact.')),
       h('h3', {}, 'Quand tu ne réponds pas'), h('p.muet.petit', {}, 'En course, l’équipage te demande parfois de trancher. Si tu n’es pas là, voici ce qu’il fait.'),
       h('div.ligneopt', {}, h('b', {}, 'Une pièce lâche'), segment('Une pièce lâche', Object.entries(CONSIGNES.avarie), r.avarie, (x) => (r.avarie = x)), h('p', {}, 'L’équipage ne connaît pas la gravité réelle : son avis se trompe parfois, dans les deux sens.')),
-      h('div.ligneopt', {}, h('b', {}, 'Coincé dans la poussière'), segment('Coincé dans la poussière', Object.entries(CONSIGNES.poussiere), r.poussiere, (x) => (r.poussiere = x)), h('p', {}, 'On voit mal derrière un autre, mais ses traces montrent le chemin.')));
+      h('div.ligneopt', {}, h('b', {}, 'Coincé dans la poussière'), segment('Coincé dans la poussière', Object.entries(CONSIGNES.poussiere), r.poussiere, (x) => (r.poussiere = x)), h('p', {}, 'On voit mal derrière un autre, mais ses traces montrent le chemin.'))));
   }
   const sel = (v, opts, f, off, nom) => h('select', { disabled: off, 'aria-label': nom, onchange: (e) => { f(e.target.value); change(); } }, opts.map(([k, n]) => h('option', { value: String(k), selected: String(k) === String(v) }, n)));
   /** Le parcours et le plan sur le même axe : c'est la vue d'ensemble et la navigation entre étapes. */
@@ -141,7 +142,7 @@ export function vuePreparer(el, app) {
     const p = plan.secteurs[q.i], m = previsions(app, q);
     return h('article.panneau.secteur' + (passe ? '.passe' : '') + (ici ? '.ici' : '') + (vise ? '.vise' : ''), {},
       h('div', {}, h('h3', {}, `${q.i + 1}. ${q.nom}`), h('p.petit', {}, difficulte(q.difficulte), ` ${q.terrain.map((t) => t.nom.toLowerCase()).join(', ')}`)), melangeSurfaces(q),
-      traits(route(), q), h('p.petit.ciel', { bulle: `Prévision ${mot('confiance', m.confiance)}` }, iconeMeteo(m.T, m.nuit, 18), ` ${phrase(m)}, ${mot('temperature', m.temp)}${m.nuit ? ', de nuit' : ''}`), h('ul.petit', {}, avis(q, m).map((c) => h('li', {}, c))),
+      traits(route(), q), h('p.petit.ciel', { bulle: `Prévision ${mot('confiance', m.confiance)}` }, iconeMeteo(m.T, m.nuit, 18), ` ${phrase(m)}, ${mot('temperature', m.temp)}${m.nuit ? ', de nuit' : ''}`), h('ul.petit', {}, avis(q, m, route()).map((c) => h('li', {}, c))),
       h('div.reglages', {}, h('div', { 'data-q': q.i }, passe ? h('span.muet', {}, 'Déjà parcouru') : ''), h('div.rang', {}, boutonsAllure(p.al, (k) => { p.al = k; change(); }, passe), sel(p.pr, M.PRESSIONS.map((x, k) => [k, `Pression ${x.nom.toLowerCase()}`]), (v) => (p.pr = +v), passe, `Pression, secteur ${q.i + 1}`)), h('p.petit.muet', { 'data-pr': q.i }),
         h('button.discret.petit', { type: 'button', onclick: () => app.voirSecteur(q.i) }, 'Carte et roadbook')));
   }

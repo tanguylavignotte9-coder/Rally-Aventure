@@ -3,7 +3,7 @@
 import { SURFACES } from './route.js';
 import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
-import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES, METEO, PARIS, KG_LITRE, AVARIES, AVIS, CONSIGNES, TRACES } from './regles.js';
+import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES, METEO, PARIS, KG_LITRE, AVARIES, AVIS, CONSIGNES, TRACES, TERRAIN, DEPARTS } from './regles.js';
 
 export const G = 9.81;
 
@@ -50,11 +50,14 @@ export function etatInitial(f, setup) {
 
 /** Sol qui cède sous la roue : sable, gravier, roche, terre, terre dure, goudron. */
 const MEUBLE = [1, 0.3, 0, 0.6, 0.1, 0], MOTRICITE = { sec: 0.05, mouille: 0.09 };
-export function adherence(f, e, si, pr, hum) {
+/** c : { hum, passees }, humidité du sol et voitures déjà passées. Sans `passees`, la piste est supposée propre. */
+export function adherence(f, e, si, pr, c) {
+  const { hum, passees } = c;
   const S = SURFACES[si], P = PNEUS[e.pneu];
   let mu = S.mu * P.mu[si] * PRESSIONS[pr].mu[si] * f.grip * f.appui;
   if (hum > 0) { let w = S.wet.mu; if (w < 1) w = Math.min(1, w * P.boue); mu *= 1 + (w - 1) * hum; }
   if (f.mot === 2) mu *= 1 - MOTRICITE.sec * MEUBLE[si] - MOTRICITE.mouille * MEUBLE[si] * hum; // deux roues motrices : l'arrière décroche dès que le sol cède
+  if (passees < TERRAIN.passages) mu *= 1 - TERRAIN.balai[si] * (1 - passees / TERRAIN.passages) * (1 - hum); // celui qui ouvre balaie le gravier libre
   mu *= 1 - 0.2 * e.usure * e.usure * e.usure;
   mu *= 1 - 0.09 * e.dmg.chassis - 0.05 * e.dmg.suspension;
   return e.creve ? mu * 0.7 : mu;
@@ -65,7 +68,13 @@ export function roulement(e, si, pr, hum, ro) {
 }
 /** Masse de la voiture avec l'essence à bord. */
 export const masse = (f, e) => f.masse + KG_LITRE * e.fuel;
-export const puissance = (f, e) => f.kw * 1000 * 0.86 * (1 - 0.55 * e.dmg.moteur ** 2) * (1 - 0.35 * e.dmg.transmission ** 2);
+/** Part de la puissance que l'air laisse au moteur : il se raréfie en altitude. */
+export const souffle = (f, c) => 1 - (TERRAIN.air * f.air * Math.max(0, c?.alt || 0)) / 1000;
+/** Vent de face en m/s, négatif s'il pousse. th : cap de la route. */
+export const ventFace = (c, th) => (c.vent ? -TERRAIN.vent * c.vent * Math.cos(c.dir - th) : 0);
+/** Traînée de l'air, en newtons. */
+export const trainee = (f, v, face = 0) => 0.6 * f.cda * (v + face) * Math.abs(v + face);
+export const puissance = (f, e, c) => f.kw * 1000 * 0.86 * souffle(f, c) * (1 - 0.55 * e.dmg.moteur ** 2) * (1 - 0.35 * e.dmg.transmission ** 2);
 
 /** Vitesse de confort sur chemin cassant (m/s). */
 export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.5 * e.dmg.suspension ** 1.5)) / (0.55 + 3.1 * ro);
@@ -97,7 +106,7 @@ export const causesRisque = (f, e, c, dens = 0) => Object.entries(conditions(f, 
 /** Vitesse visée en un point : virage, chemin cassant, crête, visibilité. c = {hum, pluie, nuit, voile, vis} */
 export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
   const A = ALLURES[al], t = talent(f, e);
-  const mu = adherence(f, e, si, pr, c.hum);
+  const mu = adherence(f, e, si, pr, c);
   let v = Math.min(f.vmax, PRESSIONS[pr].vmax);
   const k = Math.abs(kappa);
   if (k > 1e-4) v = Math.min(v, Math.sqrt((A.grip * t * mu * G) / (k + (kv < 0 ? -kv * A.grip * mu : 0)))); // une bosse déleste les pneus
@@ -115,7 +124,7 @@ export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
 /** Usure pendant dt. u : part d'adhérence utilisée (0..1), load : charge moteur (0..1). */
 export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
   const D = e.dmg, S = SURFACES[si], P = PNEUS[e.pneu], ds = v * dt;
-  const watts = load * f.kw * 1000 * 0.95;
+  const watts = load * f.kw * 1000 * 0.95 * souffle(f, c);
   e.fuel = Math.max(0, e.fuel - (watts * dt * f.conso) / (0.3 * 34.2e6) - 0.0011 * dt);
   e.usure = Math.min(1, e.usure + (ds / 430e3) * S.wear * (1 - 0.35 * c.hum) * P.use[si] * PRESSIONS[pr].usure * (0.45 + 1.9 * u * u) * (masse(f, e) / 1950) * (1 + Math.max(0, c.temp - 25) * 0.012));
   const q = v / vConfort(f, e, ro), q3 = q * q * q;
@@ -196,7 +205,7 @@ export function planDefaut(route, al = 2) {
   return {
     secteurs: route.secteurs.map(() => ({ al, pr: 1 })),
     bivouacs: route.bivouacs.map(() => ({ arret: 'auto', pneu: 'auto', reparer: 'auto', repos: 'auto', plein: 'auto' })),
-    regles: { ...REGLES_DEFAUT },
+    depart: 'milieu', regles: { ...REGLES_DEFAUT },
   };
 }
 export function nettoyerPlan(route, p) {
@@ -213,6 +222,7 @@ export function nettoyerPlan(route, p) {
       plein: b.plein === 'auto' || b.plein === undefined ? 'auto' : n(b.plein, 0, 100, 'auto'),
     };
   });
+  d.depart = un(p?.depart, Object.keys(DEPARTS), d.depart);
   const r = p?.regles ?? {};
   d.regles = { duel: un(r.duel, Object.keys(CEDER), REGLES_DEFAUT.duel), meteo: n(r.meteo, 0, 2, REGLES_DEFAUT.meteo), pari: un(r.pari, Object.keys(PARIS), REGLES_DEFAUT.pari) }; for (const k in CONSIGNES) d.regles[k] = un(r[k], Object.keys(CONSIGNES[k]), REGLES_DEFAUT[k]); for (const k in BORNES) d.regles[k] = n(r[k], ...BORNES[k], REGLES_DEFAUT[k]);
   return d;

@@ -8,7 +8,7 @@ import { meteo, temps, bulletin } from '/shared/weather.js';
 import { mot } from '/shared/echelles.js';
 import { echelle } from './jauges.js';
 import { iconeMeteo, nomTemps, bandeMeteo, phrase } from './meteo.js';
-import { previsions } from './secteur.js';
+import { previsions, ventRoute, HAUT } from './secteur.js';
 import { boutonsAllure } from './graphes.js';
 import { creerGps } from './gps.js';
 import { cartesDilemmes, cleDilemmes, enAttente } from './dilemmes.js';
@@ -74,7 +74,7 @@ export function vueDirect(el, app) {
   /** Temps qu'il fait, puis ce que le ciel réserve aux prochains secteurs. */
   function devant(m, k) {
     const S = app.route.secteurs, ici = temps(meteo(app.route, m.s, app.heureCourse(), mT)), nuit = mT.nuit > 0.5, L = S.slice(k + 1, k + 5).map((q) => ({ q, p: previsions(app, q) })), b = bulletin(app.route, (i) => previsions(app, S[i]), k + 1)[0];
-    return [h('h3', {}, 'Météo'), h('p.rang.meteo-ici', {}, iconeMeteo(ici, nuit), `${nomTemps(ici, nuit)}, ${mot('temperature', mT.temp)}${mT.humide > 0.35 && ici.id !== 'mouille' ? ', sol mouillé' : ''}`), L.length > 0 && bandeMeteo(L.map(({ q, p }) => ({ titre: vers(p.hp), T: p.T, nuit: p.nuit, texte: p.T.gene ? p.T.nom : mot('temperature', p.temp), aide: `Secteur ${q.i + 1}, ${q.nom}\n${phrase(p)}\nPrévision ${mot('confiance', p.confiance)}` }))),
+    return [h('h3', {}, 'Météo'), h('p.rang.meteo-ici', {}, iconeMeteo(ici, nuit), `${nomTemps(ici, nuit)}, ${mot('temperature', mT.temp)}${mT.humide > 0.35 && ici.id !== 'mouille' ? ', sol mouillé' : ''}${((v) => v && `, ${v}`)(ventRoute(app.route, mT, m.s, Math.min(m.s + 5000, app.route.total)))}${mT.alt > HAUT ? `. Haut plateau, ${Math.round(mT.alt / 100) * 100} m` : ''}`), L.length > 0 && bandeMeteo(L.map(({ q, p }) => ({ titre: vers(p.hp), T: p.T, nuit: p.nuit, texte: p.T.gene ? p.T.nom : mot('temperature', p.temp), aide: `Secteur ${q.i + 1}, ${q.nom}\n${phrase(p)}\nPrévision ${mot('confiance', p.confiance)}` }))),
       h('p.petit.muet', {}, b ? `Prochain mauvais temps : ${b.T.nom.toLowerCase()} ${mot('pluie', b.risque)} vers ${vers(b.hp)}, secteur ${b.i0 + 1}.` : 'Aucun mauvais temps annoncé d’ici l’arrivée.')].filter(Boolean);
   }
   /** Concurrents juste devant et juste derrière au chrono : écart, évolution récente, situation. C'est contre eux que se jouent les choix. */

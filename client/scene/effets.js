@@ -11,8 +11,8 @@ export class Poussiere {
     this.m.frustumCulled = false; scene.add(this.m);
   }
   emettre(x, y, z, vx, vy, vz, taille, duree, surf, alpha) { const i = this.k; this.k = (this.k + 1) % this.n; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.vie[i] = this.dur[i] = duree; this.t0[i] = taille; const c = DUST[surf]; this.aC.setXYZW(i, c.r, c.g, c.b, alpha); (this.a0 ??= new Float32Array(this.n))[i] = alpha; }
-  maj(dt, o, vent) {
-    for (let i = 0; i < this.n; i++) { if (this.vie[i] <= 0) { if (this.aT.array[i]) this.aT.array[i] = 0; continue; } this.vie[i] -= dt; const j = i * 3, f = Math.exp(-1.6 * dt), u = 1 - Math.max(0, this.vie[i]) / this.dur[i]; this.v[j] = this.v[j] * f + vent * 2.2 * (1 - f); this.v[j + 1] *= f; this.v[j + 2] = this.v[j + 2] * f + vent * 1.3 * (1 - f); for (let k = 0; k < 3; k++) this.p[j + k] += this.v[j + k] * dt; this.aP.setXYZ(i, this.p[j] - o.x, this.p[j + 1] - o.y, this.p[j + 2] - o.z); this.aC.setW(i, this.a0[i] * Math.min(1, u * 9) * (1 - u) ** 1.35); this.aT.array[i] = this.t0[i] * (1 + 4.2 * Math.sqrt(u)); }
+  maj(dt, o, ventX, ventZ) {
+    for (let i = 0; i < this.n; i++) { if (this.vie[i] <= 0) { if (this.aT.array[i]) this.aT.array[i] = 0; continue; } this.vie[i] -= dt; const j = i * 3, f = Math.exp(-1.6 * dt), u = 1 - Math.max(0, this.vie[i]) / this.dur[i]; this.v[j] = this.v[j] * f + ventX * 2.2 * (1 - f); this.v[j + 1] *= f; this.v[j + 2] = this.v[j + 2] * f + ventZ * 2.2 * (1 - f); for (let k = 0; k < 3; k++) this.p[j + k] += this.v[j + k] * dt; this.aP.setXYZ(i, this.p[j] - o.x, this.p[j + 1] - o.y, this.p[j + 2] - o.z); this.aC.setW(i, this.a0[i] * Math.min(1, u * 9) * (1 - u) ** 1.35); this.aT.array[i] = this.t0[i] * (1 + 4.2 * Math.sqrt(u)); }
     this.aP.needsUpdate = this.aC.needsUpdate = this.aT.needsUpdate = true;
   }
   vider() { this.vie.fill(0); }

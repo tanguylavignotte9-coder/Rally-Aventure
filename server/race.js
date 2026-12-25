@@ -7,7 +7,7 @@ import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
 import { REPONSES } from '../shared/dilemmes.js';
-import { COURSE } from '../shared/regles.js';
+import { COURSE, DEPARTS } from '../shared/regles.js';
 
 const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
 
@@ -36,6 +36,7 @@ export class Race {
     const prises = new Set(liste.map((l) => l.couleur.toLowerCase())), libres = COULEURS.filter((c) => !prises.has(c)), noms = [...NOMS_BOTS].sort(() => rand() - 0.5);
     for (let i = 0; i < COURSE.bots; i++) liste.push({ joueur: null, nom: noms[i], couleur: libres[i % libres.length], ...equipeBot(this.route, i, rand, { heureDepart: heure }) });
     for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
+    const rang = Object.keys(DEPARTS); liste.sort((a, b) => rang.indexOf(a.plan.depart) - rang.indexOf(b.plan.depart)); // à souhait égal, le tirage au sort décide
     this.heureDepart = heure; this.t = 0; const file = Math.min(9, (LIGNE_DEPART - 10) / liste.length); // m entre deux voitures dans la file
     this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * COURSE.ecartDepart; c.ligne = LIGNE_DEPART; c.ecartFile = file; c.placer(this, LIGNE_DEPART - i * file, 0); return c; });
     this.phase = 'course'; this.departReel = Date.now();

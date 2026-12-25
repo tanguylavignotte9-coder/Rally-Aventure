@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRoute, racingLine, BIOMES, STEP, LIGNE_DEPART, reliefDanger, rugosite } from '../shared/route.js';
+import { buildRoute, racingLine, BIOMES, STEP, LIGNE_DEPART, reliefDanger, rugosite, creux } from '../shared/route.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, setupBot } from '../shared/bots.js';
 import { fiche, SETUP_DEFAUT, coutSetup, nettoyerSetup, BUDGET } from '../shared/catalog.js';
 import { estimer, planConseille } from '../shared/estimate.js';
 import * as M from '../shared/model.js';
 import { rng } from '../shared/rng.js';
-import { AVARIES } from '../shared/regles.js';
+import { AVARIES, DEPARTS } from '../shared/regles.js';
 import { Race } from '../server/race.js';
 
 const route = racingLine(buildRoute(7));
@@ -201,6 +201,15 @@ test('pression : la changer arrête la voiture, sauf pendant un autre arrêt, et
 test('réparer : le bouton ne règle pas une avarie plus vite que la réponse au dilemme, et l’allure donnée à la main suit la consigne météo', () => {
   const f = fiche(SETUP_DEFAUT); assert.ok(M.dureeIncident('mecanique', f, { avarie: true }) > M.dureeIncident('avarie', f)); const p = M.planDefaut(route); p.regles.meteo = 1; assert.equal(M.allureTenue(p, 0, { hum: 1 }, 4), 3); assert.equal(M.allureTenue(p, 0, { hum: 0 }, 4), 4);
   const g = fiche({ ...SETUP_DEFAUT, phares: 'laser' }), h = fiche(SETUP_DEFAUT), e = M.etatInitial(f, SETUP_DEFAUT), part = (x, nuit) => M.conditions(x, e, { hum: 0, nuit }, 0.6).poussiere; assert.ok(part(g, 1) > part(h, 1) && part(g, 0) === part(h, 0));
+});
+
+test('terrain vivant : ouvrir balaie le sec, suivre creuse le mouillé, les gués montent, le vent et l’altitude comptent', () => {
+  const f = fiche(SETUP_DEFAUT), e = M.etatInitial(f, SETUP_DEFAUT), mu = (si, hum, passees) => M.adherence(f, e, si, 1, { hum, passees });
+  assert.ok(mu(1, 0, 0) < mu(1, 0, 10)); assert.equal(mu(1, 0, 10), mu(1, 0)); assert.ok(creux(3, { hum: 1, passees: 10 }) > 2 * creux(3, { hum: 0, passees: 10 })); assert.equal(creux(2, { hum: 1, passees: 10 }), 0); assert.equal(creux(3, { hum: 1, passees: 0 }), 0);
+  const i = Math.round(route.dangers.find((d) => d.forme === 'gue').s / STEP); assert.ok(rugosite(route, i, 0, { hum: 0, crue: 1 }) > rugosite(route, i, 0) + 0.3); assert.ok(Math.abs(rugosite(route, i, 0, { hum: 0, crue: 0 }) - route.RO[i]) < 1e-6);
+  const c = { vent: 1, dir: 0 }; assert.ok(M.trainee(f, 40, M.ventFace(c, Math.PI)) > M.trainee(f, 40) && M.trainee(f, 40, M.ventFace(c, 0)) < M.trainee(f, 40)); const cv = (moteur) => { const g = fiche({ ...SETUP_DEFAUT, moteur }); return M.puissance(g, e, { alt: 2400 }) / M.puissance(g, e); }; assert.ok(cv('fiable') > cv('standard') && cv('standard') > cv('course'));
+  // Départ : le souhait est respecté, le hasard ne tranche qu'entre souhaits égaux
+  for (let g = 1; g < 4; g++) { const r = new Race({ seed: g, longueurKm: 100 }); r.lancer(12); const L = r.cars.map((x) => Object.keys(DEPARTS).indexOf(x.plan.depart)); assert.deepEqual(L, [...L].sort()); } assert.equal(M.nettoyerPlan(route, { depart: 'triche' }).depart, 'milieu');
 });
 
 test('noms de lieux : uniques, et sans effet sur le tracé', async () => {

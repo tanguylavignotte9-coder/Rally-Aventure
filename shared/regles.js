@@ -75,6 +75,21 @@ export const CONSIGNES = {
 /** Bifurcations : ouvrir la piste est difficile, suivre des traces aide. Facteurs sur le risque d'erreur ; voitures : nombre de passages qui donnent de belles traces. */
 export const TRACES = { ouvreur: 1.6, suivi: 0.6, voitures: 5 };
 
+/**
+ * Terrain vivant : le chemin change avec les passages, la pluie, le vent et l'altitude. Listes dans l'ordre des sols (SURFACES).
+ * passages : voitures qui suffisent à nettoyer la piste, ou à la creuser ; balai : adhérence perdue par celui qui ouvre sur sol sec, couvert de gravier libre et
+ * de poussière ; ornieres : dureté que les passages ajoutent ; sec : part de cet effet quand le sol est sec ; moyenne : voitures déjà passées, pour l'estimation ;
+ * gue : dureté ajoutée par une crue ; eau : résistance de l'eau, basse puis en crue ; montee : heures écoulées depuis la pluie et part de la crue qui en vient ;
+ * vent : m/s par grand vent ; plateau : altitude des plus hauts plateaux, en m ; air : puissance perdue par km d'altitude ; froid : degrés perdus par m ; tempere : altitude sans correction.
+ */
+export const TERRAIN = {
+  passages: 8, balai: [0.02, 0.05, 0.012, 0.025, 0.035, 0.005], ornieres: [0.07, 0.02, 0, 0.12, 0.04, 0], sec: 0.3, moyenne: 5,
+  gue: 0.5, eau: [0.03, 0.14], montee: [[0, 0.5], [0.8, 0.8], [1.7, 1], [2.8, 0.85], [4.5, 0.5], [7, 0.2]], haute: 0.6,
+  vent: 11, plateau: 2400, air: 0.1, froid: 0.0035, tempere: 700,
+};
+/** Ordre de départ souhaité. Les équipes qui veulent la même place sont tirées au sort entre elles. */
+export const DEPARTS = { devant: 'Parmi les premiers', milieu: 'Au milieu', derriere: 'Parmi les derniers' };
+
 /** Jour et nuit, heures locales. */
 export const SOLEIL = { lever: 6, coucher: 20 };
 
