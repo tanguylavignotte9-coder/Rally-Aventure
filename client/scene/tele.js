@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { Monde } from './monde.js';
 import { Voiture3D } from './voitures.js';
-import { Poussiere, FUMEE, Pluie, Son, Traces } from './effets.js';
+import { Poussiere, FUMEE, Pluie, Traces } from './effets.js';
 import { STEP, reliefDanger, dangerEn } from '/shared/route.js';
 import { noise1, clamp, lerp } from '/shared/rng.js';
 import { meteo } from '/shared/weather.js';
@@ -27,8 +27,7 @@ export class Tele {
     this.phare = new T.SpotLight('#fff3d6', 0, 170, 0.52, 0.85, 0.55); this.scene.add(this.phare, this.phare.target);
   }
   demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
-  arreter() { this.marche = false; if (this.son) this.basculerSon(); }
-  basculerSon() { if (this.son) { this.son.fermer(); this.son = null; } else this.son = new Son(); }
+  arreter() { this.marche = false; this.app.son?.taire(); this.app.copilote?.taire(); }
   survolSuivant() { this.survol = Math.random() * (this.app.route.total - 5000) + 1000; this.coupe = true; }
   interet(id) { this.vedette = { id, t: performance.now() }; }
   gestes() {
@@ -93,11 +92,20 @@ export class Tele {
       const d = 8.6; if (this.coupe || this.az === undefined) this.az = p.cap; let e = p.cap - this.az; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; this.az += e * (1 - Math.exp(-4.5 * dt));
       const cx = Math.cos(this.az), cz = Math.sin(this.az); W.set(p.x - cx * d, p.y + 2.9 - p.pente * d * 0.7, p.z - cz * d); W.y = Math.max(W.y, M.hauteur(W.x, W.z) + 1.2); L.x += cx * 5; L.z += cz * 5; L.y += 0.4; fov = 54 + p.v * 0.24; doux = 25; }
     // Les positions de caméra sont suivies relativement à la voiture : aucun retard à grande vitesse
-    const rel = W.sub(new T.Vector3(p.x, p.y, p.z)), rl = L.sub(new T.Vector3(p.x, p.y, p.z)), k = this.coupe ? 1 : 1 - Math.exp(-doux * dt); this.position.lerp(rel, k); this.lookL.lerp(rl, k); c.position.copy(this.position); const tr = m === 'capot' ? p.v * 0.0005 : m === 'heli' ? 0.05 : 0; if (tr) c.position.y += Math.sin(now * 0.021) * tr + Math.sin(now * 0.0017) * tr; c.up.set(0, 1, 0); c.lookAt(this.lookL); c.fov = this.coupe ? fov : lerp(c.fov, fov, 1 - Math.exp(-5 * dt)); this.coupe = false;
+    const rel = W.sub(new T.Vector3(p.x, p.y, p.z)), rl = L.sub(new T.Vector3(p.x, p.y, p.z)), k = this.coupe ? 1 : 1 - Math.exp(-doux * dt); this.position.lerp(rel, k); this.lookL.lerp(rl, k); c.position.copy(this.position); const tr = m === 'capot' ? p.v * 0.0005 : m === 'heli' ? 0.05 : 0; if (tr) c.position.y += Math.sin(now * 0.021) * tr + Math.sin(now * 0.0017) * tr; c.up.set(0, 1, 0); c.lookAt(this.lookL); c.fov = this.coupe ? fov : lerp(c.fov, fov, 1 - Math.exp(-5 * dt)); this.coupeVue = this.coupe; this.coupe = false;
+  }
+
+  /** Donne au mixeur ce que la caméra a autour d'elle. Aucune information de plus que l'image. */
+  sonoriser(p, L, O, met, dt, vit, coupe, now) {
+    const son = this.app.son, R = this.app.route, M = this.monde, C = this.cam.position, vers = (x, y, z) => ({ x: x - O.x - C.x, y: y - O.y - C.y, z: z - O.z - C.z }), reel = vit <= 3;
+    if (this.app.copilote && L) { if (reel) this.app.copilote.suivre(R, this.sujet, p, this.app.reglagesSon.volume); else this.app.copilote.taire(); } if (!son) return; son.parle = !!this.app.copilote?.parle;
+    if (coupe || now - (this.tLieux || 0) > 400) { this.tLieux = now; this.pres = M.lieux.filter((l) => Math.abs(l.i - p.i) < 45).map((l) => ({ type: l.k === 'site' ? l.type : l.k, cle: l.s, x: l.x ?? R.X[l.i], z: l.z ?? R.Z[l.i], y: R.Y[l.i] + 1.5 })); }
+    const tC = this.app.meta.cars, t = this.tR ?? 0, voitures = []; if (L) for (const [id, q] of L) if (Math.abs(q.s - p.s) < 600) voitures.push({ id, modele: tC[id].modele, q, o: vers(q.x, q.y + 0.8, q.z), surf: R.SF[q.i], rugo: clamp(R.RB[q.i], 0, 1), gue: M.gue(q.s), allume: q.etat === 0 && tC[id].tDepart - t < 60 });
+    this.cam.updateMatrixWorld(); const e = this.cam.matrixWorld.elements, H = M.helico; son.scene({ voitures, sujet: this.sujet, suivi: L ? p : null, droite: { x: e[0], y: e[1], z: e[2] }, camera: this.dernierMode, coupe, dt, vite: !reel, met, biome: R.BI[p.i], lieux: this.pres.map((l) => ({ ...l, o: vers(l.x, l.y, l.z), d: Math.hypot(l.x - p.x, l.z - p.z) })), helico: H.visible ? { x: H.position.x - C.x, y: H.position.y - C.y, z: H.position.z - C.z } : null });
   }
 
   boucle(now) {
-    if (!this.marche) return; requestAnimationFrame(this.boucle); const dt = Math.min(0.1, (now - this.avant) / 1000) || 0.016; this.avant = now; this.fps += (1 / dt - this.fps) * 0.03;
+    if (!this.marche) return; requestAnimationFrame(this.boucle); const dt = clamp((now - this.avant) / 1000, 0.001, 0.1); this.avant = now; this.fps += (1 / dt - this.fps) * 0.03;
     // Adaptation automatique de la finesse à la puissance de l'appareil
     if (now - (this.tQ || 0) > 3500) { if (this.tQ) { const max = Math.min(devicePixelRatio || 1, this.q.mobile ? 1.6 : 1.75); if (this.fps < 34 && this.ech > 0.6) this.ech = Math.max(0.6, this.ech * 0.86); else if (this.fps > 57 && this.ech < max) this.ech = Math.min(max, this.ech * 1.08); } this.tQ = now; }
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; if (this.w !== w || this.h !== h || this.e !== this.ech) { this.w = w; this.h = h; this.e = this.ech; this.r.setPixelRatio(this.ech); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
@@ -127,7 +135,7 @@ export class Tele {
     const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, met.vent * 1.8 * Math.cos(met.dir), met.vent * 1.8 * Math.sin(met.dir)); this.traces.maj(O); this.pluie.maj(dt, this.cam.position, met.pluie, met.vent);
     this.phare.intensity = met.nuit > 0.15 ? 26 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
     M.animer(dt, now, p, !!L && met.nuit < 0.6 && p.etat === 1 && this.plan !== 'heli' && this.mode !== 'heli' && !this.q.mobile);
-    this.monde.dome.position.copy(this.cam.position); if (this.son && p) this.son.maj(p, this.mode === 'capot' ? 2 : this.cam.position.length());
+    this.monde.dome.position.copy(this.cam.position); this.sonoriser(p, L, O, met, dt, vit, this.coupeVue, now);
     this.r.render(this.scene, this.cam); if (this.sujet !== null) this.surImage(p); this.pret = true;
   }
 }

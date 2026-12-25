@@ -8,17 +8,19 @@ import { vueDirect } from '/ui/direct.js';
 import { vueWiki } from '/ui/wiki.js';
 import { enAttente } from '/ui/dilemmes.js';
 import { dialogueAlertes, reprendreAlertes } from '/ui/alertes.js';
+import { installerSon } from '/ui/son.js';
 import { montrerRetour } from '/ui/retour.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
 globalThis.app = app;
 app.on = (n, f) => (app.ecoute[n] ??= []).push(f);
 app.dire = (n, x) => (app.ecoute[n] || []).forEach((f) => f(x));
-app.envoyer = (o) => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify(o)); else toast('Connexion perdue, nouvelle tentative…', 'erreur'); };
+app.envoyer = (o) => { if (app.ws?.readyState === 1) { app.ws.send(JSON.stringify(o)); if (o.t === 'ordre') app.son?.signal('radio', 0.3); } else toast('Connexion perdue, nouvelle tentative…', 'erreur'); };
 app.heureCourse = () => app.meta.heureDepart + (app.T || 0) / 3600;
 /** Heure de départ utilisée pour les estimations : la vraie, ou celle qui est programmée. */
 app.heureDepart = () => { if (app.meta.phase !== 'inscription') return app.meta.heureDepart; const d = new Date(app.meta.departPrevu); return d.getHours() + d.getMinutes() / 60; };
 
+installerSon(app);
 app.reglerAlertes = () => dialogueAlertes(app);
 /** Dit au serveur si le jeu est sous les yeux du joueur : c'est ce qui décide des alertes et du résumé au retour. */
 const visible = () => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify({ t: 'visible', oui: !document.hidden })); };
@@ -48,8 +50,8 @@ function connecter() {
     const m = JSON.parse(data);
     if (m.t === 'course') recevoirCourse(m);
     else if (m.t === 'live') { app.live = m; app.T = m.T; app.meta.vitesse = m.v; app.dire('live', m); statut(); }
-    else if (m.t === 'moi') { const avant = app.moi, cle = (x) => x?.dilemmes?.filter((d) => !d.choix).map((d) => d.genre).join() ?? ''; app.moi = m; if (cle(avant) !== cle(m) || avant?.etat !== m.etat) { dessinerOnglets(); if (enAttente(app) && cle(m).length > cle(avant).length) toast('Ton équipage a besoin d’une décision.'); } app.dire('moi', m); }
-    else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); }
+    else if (m.t === 'moi') { const avant = app.moi, cle = (x) => x?.dilemmes?.filter((d) => !d.choix).map((d) => d.genre).join() ?? ''; app.moi = m; if (cle(avant) !== cle(m) || avant?.etat !== m.etat) { dessinerOnglets(); if (enAttente(app) && cle(m).length > cle(avant).length) { toast('Ton équipage a besoin d’une décision.'); app.son?.signal('decision', 5); } } app.dire('moi', m); }
+    else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); app.son?.evenement(m.e, app.meta.monId, app.meta.vitesse > 3); }
     else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); reprendreAlertes(app); }
     else if (m.t === 'bilan') { app.bilan = m; app.dire('bilan', m); }
     else if (m.t === 'retour') montrerRetour(app, m);
@@ -105,7 +107,7 @@ $('compte').onclick = () => {
   const d = $('dialogue'), m = app.meta; if (!m?.moi) return;
   const local = (t) => new Date(t - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
   const adm = (o) => app.envoyer({ t: 'admin', ...o }), code = h('input', { type: 'password', placeholder: 'Code organisateur', 'aria-label': 'Code organisateur' }), date = h('input', { type: 'datetime-local', value: local(m.departPrevu || Date.now()), 'aria-label': 'Date de départ' });
-  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
+  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes'), ' ', h('button', { onclick: app.dialogueSon }, 'Son')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
     ...(m.admin ? [
       m.phase === 'inscription' && h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant'))),
       h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...COURSE.vitesses.map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),

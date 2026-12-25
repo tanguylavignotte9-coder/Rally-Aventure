@@ -182,3 +182,5 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .barres .col i{position:absolute;left:10%;right:10%;max-width:24px;margin:auto}.barres .col .plus{bottom:50%;border-radius:4px 4px 0 0}.barres .col .moins{top:50%;border-radius:0 0 4px 4px}.barres .plus,.pastille-c.plus{background:#d95926}.barres .moins,.pastille-c.moins{background:#3987e5}
 .barres .haut,.barres .basse{position:absolute;left:0}.barres .haut{top:0}.barres .basse{bottom:0}.pastille-c{display:inline-block;width:10px;height:10px;border-radius:2px}
 .barres.places{background:none;height:140px}.barres svg{position:absolute;left:58px;top:0;width:calc(100% - 58px);height:100%;overflow:visible}.barres .rond{position:absolute;left:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#3987e5;box-shadow:0 0 0 2px var(--panneau)}
+/* Réglages du son */
+.curseur{grid-template-columns:1fr auto}.curseur input{grid-column:1/-1;width:100%}dialog label.case{display:flex;align-items:center;gap:10px}dialog label.case input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}

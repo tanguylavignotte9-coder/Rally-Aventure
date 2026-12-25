@@ -316,3 +316,17 @@ test('fourchette et échelles : bornes cohérentes, crans complets, consignes pr
   for (const [k, l] of Object.entries(X.CRANS)) for (const [v] of l) assert.ok(v >= X.BORNES[k][0] && v <= X.BORNES[k][1]); for (const k in X.CRANS) assert.ok(X.CRANS[k].some(([v]) => v === X.REGLES_DEFAUT[k]), k);
   for (const v of C.VEHICULES) for (const q of E.profil(fiche({ ...SETUP_DEFAUT, vehicule: v.id }))) assert.ok(q.note >= 1 && q.note <= 5);
 });
+
+test('son : boucles sans cassure ni saturation, moteurs au bon régime, boîte stable, copilote factuel', async () => {
+  const S = await import('../client/son/synthese.js'), { Transmission } = await import('../client/son/transmission.js'), { annonce } = await import('../client/son/copilote.js'), { VEHICULES } = await import('../shared/catalog.js'), { SURFACES } = await import('../shared/route.js');
+  const sain = (x, nom) => { let m = 0, s = 0; for (const v of x) { assert.ok(Number.isFinite(v), nom); m = Math.max(m, Math.abs(v)); s += v * v; } assert.ok(m <= 1 && Math.sqrt(s / x.length) > 0.05, `${nom} : crête ${m}`); };
+  const ferme = (x, nom) => { let m = 0; for (let i = 1; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - x[i - 1])); assert.ok(Math.abs(x[0] - x.at(-1)) <= m, `${nom} claque à la reprise`); };
+  for (const n of Object.keys(S.BOUCLES)) { const x = S.boucle(n); sain(x, n); ferme(x, n); }
+  for (const n of Object.keys(S.BREFS)) { const x = S.bref(n); sain(x, n); assert.ok(Math.abs(x.at(-1)) < 0.03, `${n} coupé net`); }
+  for (const s of SURFACES) assert.ok(S.BOUCLES[s.id], `aucun bruit de pneu pour ${s.id}`);
+  for (const v of VEHICULES) {
+    const M = S.MOTEURS[v.id]; for (let k = 0; k < S.COUCHES; k++) { const { x, rpm } = S.moteur(v.id, k, k % 2 === 0); sain(x, v.id); ferme(x, v.id); assert.ok(Math.abs(rpm / S.regimeCouche(M, k) - 1) < 0.01); }
+    const T = new Transmission(M, v.vmax); let n = 0, r; for (let t = 0; t < 60; t += 1 / 30) { r = T.maj(1 / 30, { v: 21 + 0.4 * Math.sin(3 * t), gaz: 0.5 + 0.4 * Math.sin(2 * t) }); n += r.passe !== 0; assert.ok(r.rpm >= M.ralenti - 1 && r.rpm <= M.max + 1); } assert.ok(n < 8, `${v.id} hésite entre deux rapports : ${n}`);
+  }
+  let dit = 0, nb = 0; for (let s = 0; s < 80e3; s += 20) { const a = annonce(route, s, 25, dit); if (!a) continue; nb++; assert.ok(a.jusqua > dit); dit = a.jusqua; assert.ok(!/\b(il faut|ralentis|freine|attaque|passe à)\b/i.test(a.txt), a.txt); } assert.ok(nb > 15);
+});
