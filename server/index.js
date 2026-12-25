@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Race } from './race.js';
 import { COURSE } from '../shared/regles.js';
+import { abonner, desabonner, prevenir, CLE_PUBLIQUE } from './alertes.js';
+import { SUJETS, delaiReponse } from '../shared/dilemmes.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FCONF = path.join(RACINE, 'config.json');
@@ -50,12 +52,19 @@ function prochainDepart() {
   return +d;
 }
 function nouvelleCourse(seed = crypto.randomInt(1, 2 ** 31)) {
-  race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => tous({ t: 'evt', e }), onPhase: () => publier() });
+  race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => tous({ t: 'evt', e }), onPhase: () => publier(), onQuestion: (c, d) => alerter(c, d) });
   race.departPrevu = prochainDepart(); publier();
+}
+/** Le joueur a-t-il le jeu sous les yeux, sur l'un de ses appareils ? */
+const regarde = (joueur) => { for (const c of clients) if (c.joueur === joueur && !c.cache) return true; return false; };
+/** Prévient le téléphone d'un joueur absent qu'une décision l'attend, s'il a encore le temps d'y répondre. */
+function alerter(c, d) {
+  const reste = delaiReponse(d, race.t, c.s); if (regarde(c.joueur) || (reste !== null && reste / race.vitesse < COURSE.alerteMin)) return;
+  prevenir(c.joueur, { titre: 'Décision à prendre', texte: `Ton équipage t’attend : ${SUJETS[d.genre]}.`, sujet: d.genre }, reste === null ? 900 : reste / race.vitesse);
 }
 function etatPour(ws) {
   const x = ws.joueur && race.inscrits.get(ws.joueur), c = ws.joueur && race.cars.find((q) => q.joueur === ws.joueur);
-  return { t: 'course', ...race.meta(), fil: race.fil.slice(-60), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, maintenant: Date.now() };
+  return { t: 'course', ...race.meta(), fil: race.fil.slice(-60), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, cleAlertes: CLE_PUBLIQUE, maintenant: Date.now() };
 }
 const publier = () => { for (const c of clients) envoyer(c, etatPour(c)); };
 
@@ -107,7 +116,9 @@ wss.on('connection', (ws) => {
     try {
       if (m.t === 'login') { const r = connexion(ws, m); if (r.erreur || r.perime) envoyer(ws, { t: 'refus', txt: r.erreur ?? null }); else { envoyer(ws, { t: 'jeton', jeton: r.jeton, pseudo: ws.joueur }); envoyer(ws, etatPour(ws)); } }
       else if (m.t === 'admin') err = commandeAdmin(ws, m);
+      else if (m.t === 'visible') ws.cache = !m.oui;
       else if (!ws.joueur) err = 'Connecte-toi d’abord.';
+      else if (m.t === 'alertes') { if (m.abonnement) { err = abonner(ws.joueur, m.abonnement, !!m.essai); if (!err && m.essai) ok = 'C’est réglé. Une alerte d’essai arrive.'; } else desabonner(m.adresse); }
       else if (m.t === 'inscrire') { err = race.inscrire(ws.joueur, m); if (!err) { ok = 'Inscription enregistrée.'; publier(); } }
       else if (m.t === 'desinscrire') { race.desinscrire(ws.joueur); publier(); }
       else if (m.t === 'plan') { err = race.majPlan(ws.joueur, m.plan); if (!err) { ok = 'Plan transmis à l’équipage.'; envoyer(ws, etatPour(ws)); } }
@@ -135,6 +146,7 @@ setInterval(() => {
   if (race.phase === 'fin' && Date.now() - race.finReelle > 12 * 3600e3) nouvelleCourse();
   if (race.phase === 'inscription') return;
   tous(race.live());
+  for (const j of race.inscrits.keys()) { const r = race.presence(j, regarde(j)); if (r) for (const c of clients) if (c.joueur === j && !c.cache) envoyer(c, r); }
   for (const c of clients) if (c.joueur) { const d = race.detail(c.joueur); if (d) envoyer(c, d); }
 }, 1000);
 setInterval(() => { for (const c of clients) { if (!c.vivant) { c.terminate(); continue; } c.vivant = false; c.ping(); } }, 30e3);

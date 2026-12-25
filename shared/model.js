@@ -3,7 +3,7 @@
 import { SURFACES } from './route.js';
 import { PNEUS, iPneu } from './catalog.js';
 import { clamp } from './rng.js';
-import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES, METEO, PARIS, KG_LITRE, AVARIES, AVIS, CONSIGNES, TRACES, TERRAIN, DEPARTS } from './regles.js';
+import { SERVICE, REPOS, REGLES_DEFAUT, BORNES, INCIDENTS, VARIATION, CEDER, ERREURS, RISQUES, METEO, PARIS, KG_LITRE, AVARIES, AVIS, CONSIGNES, TRACES, TERRAIN, DEPARTS, RIVAL } from './regles.js';
 
 export const G = 9.81;
 
@@ -93,6 +93,8 @@ export function ecartHumain(rand) {
 }
 /** Probabilité qu'une erreur dépasse x incertitudes (même loi). */
 export const queueErreur = (x) => { const u = x / Math.sqrt(3); return 0.5 - (u / (1 + u * u) + Math.atan(u)) / Math.PI; };
+/** s de conduite moyenne qui épuisent un pilote reposé. */
+export const VEILLE = 37800;
 /** Marge gardée en virage : l'erreur de lecture (en logarithme d'adhérence) qui met la voiture dehors. L'allure la fixe. */
 export const marge = (f, e, al) => Math.max(0.02, Math.log(SEUIL / (ALLURES[al].grip * talent(f, e))));
 const SEUIL = 1.02;
@@ -134,7 +136,7 @@ export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
   D.moteur = Math.min(1, D.moteur + 0.73e-5 * (0.25 + 1.7 * load * load) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt / f.robust);
   D.transmission = Math.min(1, D.transmission + 0.655e-5 * (0.25 + load * (1.1 + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt / f.robust);
   D.refroid = Math.min(1, D.refroid + 0.7e-5 * (0.3 + load * 1.4) * chaud * (1 + METEO.encrasse * (c.sable || 0)) * dt / f.robust);
-  e.fatigue = Math.min(1, e.fatigue + (dt / 37800) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015));
+  e.fatigue = Math.min(1, e.fatigue + (dt / VEILLE) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015));
 }
 
 /** Avaries possibles : organe touché, signe perçu par l'équipage, et fréquence par heure selon la voiture, le chemin et le temps. */
@@ -143,8 +145,11 @@ export const PANNES = [
   { id: 'boite', organe: 'transmission', nom: 'Boîte de vitesses qui claque', signe: 'La boîte de vitesses fait un bruit suspect', taux: (f, e, al, ro, si) => 0.026 * (f.kw / 260) * ALLURES[al].effort * (0.6 + ro) * (si === 0 ? 1.8 : 1) * (1 + 2.5 * e.dmg.transmission) / f.robust },
   { id: 'amortisseur', organe: 'suspension', nom: 'Amortisseur percé', signe: 'Un amortisseur a lâché, l’arrière rebondit', taux: (f, e, al, ro) => 0.3 * ro ** 1.7 * ALLURES[al].casse ** 3 / (f.travel ** 3 * f.robust) * (1 + 2 * e.dmg.suspension) },
   { id: 'fuite', organe: 'refroid', nom: 'Fuite de liquide', signe: 'Une pierre a touché le radiateur, il goutte', taux: (f, e, al, ro, si) => (si === 2 ? 0.15 : si === 1 ? 0.045 : 0.012) * ALLURES[al].effort / f.chocs ** 1.3 },
+  { id: 'noye', organe: 'moteur', nom: 'Eau dans le moteur', signe: 'Le moteur a des ratés depuis le gué', taux: (f, e, al, ro, si, c) => TERRAIN.noyade * (c.eau || 0) },
   { id: 'direction', organe: 'chassis', nom: 'Jeu dans la direction', signe: 'La direction prend du jeu', taux: (f, e, al, ro) => (0.01 + 0.07 * ro ** 1.5) * ALLURES[al].effort / f.chocs * (1 + 2 * e.dmg.chassis) },
 ];
+/** Risque d'aspirer de l'eau dans un gué : hauteur de la crue, et vitesse au cube. */
+export const noyade = (crue, v) => crue * (v / 8.3) ** 3;
 /** Fréquence de chaque avarie, par heure. */
 export const tauxAvaries = (f, e, al, ro, si, c) => PANNES.map((p) => AVARIES.frequence * p.taux(f, e, al, ro, si, c));
 /** Tire une avarie : gravité réelle (cachée) et avis de l'équipage (0 à 2), qui peut se tromper. */
@@ -190,6 +195,7 @@ export function dureeIncident(genre, f, { dmg = {}, avarie = false, hasard = () 
     case 'meche': return (I.base * al) / f.rep;
     case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep) * al + (avarie ? dureeIncident('avarie', f, { hasard }) : 0); } // une pièce qui a lâché demande son propre travail
     case 'avarie': return (I.base * al) / f.rep ** 0.8;
+    case 'attente': return I.base * al;
     case 'erreur': return I.base + I.alea * hasard();
     case 'enlise': return (I.base + I.alea * hasard()) / Math.sqrt(f.rep);
     default: return I.base;
@@ -204,7 +210,7 @@ export { REGLES_DEFAUT };
 export function planDefaut(route, al = 2) {
   return {
     secteurs: route.secteurs.map(() => ({ al, pr: 1 })),
-    bivouacs: route.bivouacs.map(() => ({ arret: 'auto', pneu: 'auto', reparer: 'auto', repos: 'auto', plein: 'auto' })),
+    bivouacs: route.bivouacs.map(() => ({ arret: 'auto', pneu: 'auto', reparer: 'auto', repos: 'auto', plein: 'auto', rival: 'plan' })),
     depart: 'milieu', regles: { ...REGLES_DEFAUT },
   };
 }
@@ -217,6 +223,7 @@ export function nettoyerPlan(route, p) {
     return {
       arret: un(b.arret, ['auto', 'oui', 'non'], 'auto'),
       pneu: un(b.pneu, ['auto', 'garder', ...PNEUS.map((q) => q.id)], 'auto'),
+      rival: un(b.rival, Object.keys(RIVAL), 'plan'),
       reparer: un(b.reparer, ['auto', 'non', 'rapide', 'complet'], 'auto'),
       repos: b.repos === 'auto' || b.repos === undefined ? 'auto' : n(b.repos, 0, 240, 'auto'),
       plein: b.plein === 'auto' || b.plein === undefined ? 'auto' : n(b.plein, 0, 100, 'auto'),

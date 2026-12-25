@@ -191,6 +191,8 @@ export function rugosite(route, i, d, c = null) {
   const fond = route.RB[i] + creux(route.SF[i], c), g = dangerEn(route, i); if (!g) return fond;
   return g.libre && !(g.w && Math.abs(d - g.c) < g.w / 2 + 0.75) ? fond : Math.max(fond, durete(g) + (g.forme === 'gue' && c?.crue ? TERRAIN.gue * c.crue : 0));
 }
+/** Vitesse permise dans un gué haut traversé au pas (`c.pas`), sinon Infinity. */
+export const vGue = (route, i, c) => (c.pas && c.crue >= TERRAIN.haute && dangerEn(route, i)?.forme === 'gue' ? TERRAIN.pas : Infinity);
 /** Résistance de l'eau dans un gué, en part du poids. */
 export const eauGue = (route, i, c) => { const g = dangerEn(route, i); return g?.forme === 'gue' ? TERRAIN.eau[0] + (TERRAIN.eau[1] - TERRAIN.eau[0]) * (c.crue || 0) : 0; };
 /** Relief des dangers, en mètres au-dessus de la chaussée. Le même calcul sert aux suspensions et au dessin : ce qui secoue se voit. */

@@ -2,7 +2,7 @@
 import { h, duree, minutes, heure, vers } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
-import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES, DEPARTS } from '/shared/regles.js';
+import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES, SITUATIONS, RIVAL, DEPARTS } from '/shared/regles.js';
 import { estimer } from '/shared/estimate.js';
 import { bulletin } from '/shared/weather.js';
 import { cartesDilemmes, cleDilemmes } from './dilemmes.js';
@@ -106,8 +106,8 @@ export function vuePreparer(el, app) {
       L('Changer les pneus', 'pneus', 'Tôt : toujours de bons pneus, mais plus d’arrêts et plus de trains. Tard : l’inverse, avec des crevaisons.'), L('Réparer', 'reparer', 'Réparer tôt prend peu de temps à chaque fois. Attendre fait perdre de la vitesse et risque la casse.'), L('Se reposer', 'repos', 'Un pilote fatigué fait des fautes. Le repos se prend pendant les réparations.'), L('Arrêt d’urgence', 'urgence', 'Quand réparer tout de suite au bord du chemin, bien plus lentement qu’au bivouac.'),
       h('div.ligneopt', {}, h('b', {}, 'Voiture plus rapide derrière'), h('div.segment', {}, [['fairplay', 'Laisser passer vite'], ['defendre', 'Défendre']].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': r.duel === k, onclick: () => { r.duel = k; change(); } }, n))), h('p', {}, r.duel === 'fairplay' ? 'Moins de temps et de risques perdus en bagarre.' : 'Le pilote garde sa trajectoire bien plus longtemps, avec plus de risque de contact.')),
       h('h3', {}, 'Quand tu ne réponds pas'), h('p.muet.petit', {}, 'En course, l’équipage te demande parfois de trancher. Si tu n’es pas là, voici ce qu’il fait.'),
-      h('div.ligneopt', {}, h('b', {}, 'Une pièce lâche'), segment('Une pièce lâche', Object.entries(CONSIGNES.avarie), r.avarie, (x) => (r.avarie = x)), h('p', {}, 'L’équipage ne connaît pas la gravité réelle : son avis se trompe parfois, dans les deux sens.')),
-      h('div.ligneopt', {}, h('b', {}, 'Coincé dans la poussière'), segment('Coincé dans la poussière', Object.entries(CONSIGNES.poussiere), r.poussiere, (x) => (r.poussiere = x)), h('p', {}, 'On voit mal derrière un autre, mais ses traces montrent le chemin.'))));
+      ...Object.entries(SITUATIONS).map(([k, [nom, aide]]) => h('div.ligneopt', {}, h('b', {}, nom), segment(nom, Object.entries(CONSIGNES[k]), r[k], (x) => (r[k] = x)), h('p', {}, aide))),
+      h('p', {}, h('button', { type: 'button', onclick: () => app.reglerAlertes() }, 'Être prévenu sur cet appareil'))));
   }
   const sel = (v, opts, f, off, nom) => h('select', { disabled: off, 'aria-label': nom, onchange: (e) => { f(e.target.value); change(); } }, opts.map(([k, n]) => h('option', { value: String(k), selected: String(k) === String(v) }, n)));
   /** Le parcours et le plan sur le même axe : c'est la vue d'ensemble et la navigation entre étapes. */
@@ -151,7 +151,8 @@ export function vuePreparer(el, app) {
     return h('div.panneau.bivouac' + (off ? '.passe' : ''), {}, h('div', {}, h('h3', {}, `Bivouac ${b.nom}`), h('p.petit.muet', { 'data-b': b.i }, off ? 'Déjà passé' : '')),
       h('div.rang', {}, sel(p.arret, [['auto', 'Arrêt : auto'], ['oui', 'Arrêt : oui'], ['non', 'Ne pas s’arrêter']], (v) => (p.arret = v), off, 'Arrêt'), sel(p.plein, [['auto', 'Essence : auto'], [50, 'Essence à 50 %'], [75, 'Essence à 75 %'], [100, 'Plein']], (v) => (p.plein = v === 'auto' ? v : +v), o, 'Essence'),
         sel(p.pneu, [['auto', 'Pneus : auto'], ['garder', 'Garder les pneus'], ...C.PNEUS.map((x) => [x.id, `Pneus ${x.nom}`])], (v) => (p.pneu = v), o, 'Pneus'), sel(p.reparer, [['auto', 'Réparer : auto'], ['non', 'Ne pas réparer'], ['rapide', 'Réparation rapide'], ['complet', 'Réparation complète']], (v) => (p.reparer = v), o, 'Réparations'),
-        sel(p.repos, [['auto', 'Repos : auto'], [0, 'Sans repos'], [20, 'Repos 20 min'], [40, 'Repos 40 min'], [60, 'Repos 1 h'], [90, 'Repos 1 h 30'], [120, 'Repos 2 h']], (v) => (p.repos = v === 'auto' ? v : +v), o, 'Repos')));
+        sel(p.repos, [['auto', 'Repos : auto'], [0, 'Sans repos'], [20, 'Repos 20 min'], [40, 'Repos 40 min'], [60, 'Repos 1 h'], [90, 'Repos 1 h 30'], [120, 'Repos 2 h']], (v) => (p.repos = v === 'auto' ? v : +v), o, 'Repos')),
+      h('label.rang.petit', { style: 'margin-top:10px' }, 'Si un rival proche y est', sel(p.rival, Object.entries(RIVAL), (v) => (p.rival = v), off, 'Ordre préparé si un rival est proche')));
   }
   function majTemps() {
     if (!est) return; const hd = app.heureDepart();

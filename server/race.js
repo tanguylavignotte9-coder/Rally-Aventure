@@ -7,13 +7,13 @@ import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
 import { REPONSES } from '../shared/dilemmes.js';
-import { COURSE, DEPARTS } from '../shared/regles.js';
+import { COURSE, DEPARTS, RETOUR } from '../shared/regles.js';
 
 const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
 
 export class Race {
-  constructor({ seed, longueurKm, onEvent, onPhase }) {
-    this.seed = seed; this.onEvent = onEvent; this.onPhase = onPhase;
+  constructor({ seed, longueurKm, onEvent, onPhase, onQuestion }) {
+    this.seed = seed; this.onQuestion = onQuestion; this.photos = new Map(); this.onEvent = onEvent; this.onPhase = onPhase;
     this.route = racingLine(buildRoute(seed, longueurKm)); this.empreinte = empreinte(this.route);
     this.phase = 'inscription'; this.departPrevu = null; this.heureDepart = 12; this.t = 0; this.vitesse = 1; this.dette = 0;
     this.inscrits = new Map(); this.cars = []; this.fil = []; this.ordre = new Map(); this.k = 0;
@@ -129,6 +129,20 @@ export class Race {
     if (o.type === 'choix') { const d = c.dilemme(o.genre); if (!d) return 'Trop tard : la question ne se pose plus.'; if (!REPONSES[o.genre].includes(o.choix)) return 'Choix inconnu.'; c.trancher(this, o.genre, o.choix); return null; }
     if (o.type === 'annuler') { c.demande = null; return null; }
     return 'Ordre inconnu.';
+  }
+  /** Où en est une équipe, en quelques valeurs : comparé au retour du joueur. */
+  photo(c) {
+    const cl = this.classement(), rang = cl.findIndex((r) => r.car === c), e = c.e;
+    return { T: this.t, rang, ecart: cl[rang].ecart, s: c.s, usure: e.usure, fatigue: e.fatigue, dmg: Math.max(...Object.values(e.dmg)), fuel: e.fuel / c.f.res, etat: c.etat };
+  }
+  /** À appeler chaque seconde : tant que le joueur regarde, on garde une photo. À son retour, rend le résumé de son absence, ou null. */
+  presence(joueur, la) {
+    const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null; const p = this.photos.get(joueur);
+    if (!la) { if (!p) this.photos.set(joueur, this.photo(c)); return null; }
+    if (!p || this.t - p.T < RETOUR.absence) { if (!p || this.t - p.T > 5 || this.phase === 'fin') this.photos.set(joueur, this.photo(c)); return null; }
+    const apres = this.photo(c); this.photos.set(joueur, apres); if (p.etat === 'fini') return null;
+    const J = c.journal.filter((j) => j.t > p.T && ['incident', 'arret', 'decision', 'arrivee', 'depart'].includes(j.type));
+    return { t: 'retour', avant: p, apres, total: J.length, lignes: J.slice(-RETOUR.lignes).map(({ t, s, txt, type }) => ({ t: Math.round(t), km: Math.round(s / 1000), txt, type })) };
   }
   majPlan(joueur, plan) {
     const p = nettoyerPlan(this.route, plan), c = this.cars.find((x) => x.joueur === joueur);

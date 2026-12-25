@@ -273,6 +273,23 @@ test('dilemmes : une avarie se pose au joueur, la consigne décide sans lui, cha
   const b = essai('menager'), g = essai('risquer'), d0 = b.c.e.dmg.moteur, d1 = g.c.e.dmg.moteur; b.av(600); g.av(600); assert.ok(b.c.allure(b.r) <= 1 && g.c.allure(g.r) === 2); assert.ok(g.c.e.dmg.moteur - d1 > 1.8 * (b.c.e.dmg.moteur - d0));
   assert.ok(b.r.ordreJoueur('Ana', { type: 'choix', genre: 'avarie', choix: 'x' })); assert.ok(b.r.ordreJoueur('Ana', { type: 'choix', genre: 'poussiere', choix: 'suivre' }));
 });
+test('décisions : dilemmes lents annoncés tôt, ordre préparé, équipier malade, résumé au retour', async () => {
+  const D = await import('../shared/dilemmes.js'), X = await import('../shared/regles.js'); let vus = 0;
+  for (const g of [4, 5, 7]) { const r = racingLine(buildRoute(g, 900)); for (const genre of ['crue', 'ciel']) for (let s = 0; s < r.total; s += 60e3) { const d = D.guetter(r, s, 20 + s / 72e3, genre); if (!d) continue; vus++; assert.ok(d.limite - s > 25e3, `${genre} trop tard`); assert.ok(d.s0 > d.limite);
+    const x = D.exposer(d, { route: r, s, plan: M.planDefaut(r) }); assert.deepEqual(x.options.map((o) => o.id).sort(), [...D.REPONSES[genre]].sort()); for (const o of x.options) assert.ok(o.pour && o.contre); assert.ok(D.REPONSES[genre].includes(D.parDefaut(d, M.planDefaut(r).regles))); } }
+  assert.ok(vus > 3);
+  assert.equal(D.ordrePrepare('contre', [{ la: true }], false), 'passer'); assert.equal(D.ordrePrepare('contre', [{ la: true }], true), 'plan'); assert.equal(D.ordrePrepare('imiter', [{ la: true }], false), 'arreter'); assert.equal(D.ordrePrepare('plan', [{ la: true }], false), 'plan'); assert.equal(D.ordrePrepare('contre', [], false), 'plan');
+  const p = M.nettoyerPlan(route, { regles: { crue: 'foncer', ciel: 'zzz' }, bivouacs: [{ rival: 'contre' }, { rival: 'x' }] }); assert.equal(p.regles.crue, 'foncer'); assert.equal(p.regles.ciel, X.REGLES_DEFAUT.ciel); assert.equal(p.bivouacs[0].rival, 'contre'); assert.equal(p.bivouacs[1].rival, 'plan');
+  let posees = 0; const r = new Race({ seed: 5, longueurKm: 200, onQuestion: () => posees++ }); r.inscrire('Ana', { setup: SETUP_DEFAUT }); r.lancer(12); const c = r.cars.find((x) => x.joueur === 'Ana'); r.cars = [c]; c.tDepart = 0; c.prochAv = 1e9; c.prochMal = 0;
+  const av = (s) => { const fin = r.t + s; while (r.t < fin) { r.dette = 5; r.avancer(0); } }; r.presence('Ana', true); av(60); assert.ok(c.malade); assert.equal(posees, 1); assert.equal(r.detail('Ana').malade, undefined); assert.equal(r.presence('Ana', true), null);
+  const al = c.allure(r); assert.equal(r.ordreJoueur('Ana', { type: 'choix', genre: 'malade', choix: 'menager' }), null); assert.equal(c.allure(r), al - 1); c.prochMal = 1e9; r.presence('Ana', false); av(X.RETOUR.absence + 60);
+  const m = r.presence('Ana', true); assert.equal(m.t, 'retour'); assert.ok(m.apres.s > m.avant.s && m.lignes.some((l) => l.type === 'decision') === false); assert.equal(r.presence('Ana', true), null);
+  c.malade.reste = 0.1; av(2); assert.equal(c.malade, null); assert.equal(c.dilemme('malade'), undefined);
+});
+test('alertes : seuls les services des navigateurs sont contactés', async () => {
+  const { abonner, CLE_PUBLIQUE } = await import('../server/alertes.js'), a = (endpoint) => abonner('Ana', { endpoint, keys: { p256dh: 'abc', auth: 'def' } }); assert.ok(CLE_PUBLIQUE.length > 60);
+  for (const u of ['http://fcm.googleapis.com/x', 'https://localhost/x', 'https://192.168.1.1/x', 'https://fcm.googleapis.com.exemple.fr/x', 'https://fcm.googleapis.com:8443/x', 'x', null]) assert.ok(a(u), String(u)); assert.equal(a('https://fcm.googleapis.com/fcm/send/x'), null); assert.equal(a('https://web.push.apple.com/x'), null);
+});
 test('avaries : aucun des choix n’est toujours le meilleur, et ouvrir la piste coûte des erreurs', () => {
   const f = fiche(SETUP_DEFAUT), x = rng(5), somme = {};
   for (let n = 0; n < 9000; n++) { const a = M.tirerAvarie(0, x); for (const km of [25, 80, 150]) { const h = km / 65, cout = (doux) => { const p = a.pente * (doux ? AVARIES.menage : 1), d = 0.1 + p * h; return (doux ? h * 160 : 0) + (d < 0.9 ? 420 + d * 2150 : 300 + 0.45 * 3750 + 500); }, s = (somme[`${a.avis}-${km}`] ??= [0, 0, 0]); s[0] += M.dureeIncident('avarie', f) + 45; s[1] += cout(true); s[2] += cout(false); } }

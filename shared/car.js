@@ -1,11 +1,11 @@
 // Une voiture : dynamique du véhicule, pilote IA, arrêts et incidents.
 // Rien n'est scripté : le pilote ne connaît que volant, gaz et frein, et les pneus décident du reste.
-import { STEP, rugosite, creux, eauGue, dangerEn, reliefDanger } from './route.js';
+import { STEP, rugosite, creux, eauGue, vGue, dangerEn, reliefDanger } from './route.js';
 import { clamp, noise1 } from './rng.js';
 import { meteo, temps, humiditePrevue } from './weather.js';
 import * as M from './model.js';
-import { parDefaut, repondreBot, rivauxProches } from './dilemmes.js';
-import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS, DILEMMES } from './regles.js';
+import { parDefaut, repondreBot, rivauxProches, guetter, ordrePrepare, nomChoix, SUJETS } from './dilemmes.js';
+import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS, DILEMMES, TERRAIN } from './regles.js';
 
 const G = M.G, NP = 64, DT = COURSE.pas;
 const VOIES = [2, -2, 0.95, -0.95, 0.5, -0.5]; // ±2 : la trajectoire idéale décalée d'une largeur de voiture ; les autres : fraction de la largeur du chemin
@@ -26,11 +26,11 @@ export class Car {
     this.stop = null; this.op = null; this.finOp = 0; this.ordre = null; this.bivVu = -1;
     this.doute = 0; this.errD = 0; this.lu = new Map(); this.virI = 0; this.dangI = 0; this.navI = 0; this.man = null; this.sauve = 0;
     this.aide = 0; this.tBloque = 0; this.tTravers = 0; this.prochCrev = -Math.log(1 - rand()); this.cumCrev = 0;
-    this.prochAv = -Math.log(1 - rand()); this.cumAv = 0; this.tRampe = 0; this.dilemmes = []; this.effet = null; this.tPouss = 0; this.finPouss = 0; this.bivDit = -1; this.dernierBiv = -1;
+    this.prochAv = -Math.log(1 - rand()); this.cumAv = 0; this.tRampe = 0; this.dilemmes = []; this.effet = null; this.tPouss = 0; this.finPouss = 0; this.bivDit = -1; this.dernierBiv = -1; this.malade = null; this.prochMal = -Math.log(1 - rand()); this.tGuet = 600; this.finLent = { crue: 0, ciel: 0 };
     this.chrono = []; this.passages = []; this.tArret = 0; this.journal = []; this.vmaxVue = 0; this.nbDoubles = 0;
   }
 
-  noter(R, txt, type = 'info') { this.journal.push({ t: R.t, s: this.s, txt, type }); if (this.journal.length > 120) this.journal.shift(); R.emit?.(this, txt, type); }
+  noter(R, txt, type = 'info', prive = false) { this.journal.push({ t: R.t, s: this.s, txt, type }); if (this.journal.length > 500) this.journal.shift(); if (!prive) R.emit?.(this, txt, type); }
 
   placer(R, s, d) {
     const r = R.route, i = Math.min(r.N - 2, Math.floor(s / STEP));
@@ -78,26 +78,33 @@ export class Car {
   allure(R) {
     let a = M.allureTenue(this.plan, this.secteur(R), this.c, this.ordre?.al);
     if (this.effet) a = clamp(a + this.effet.al, 0, 4);
+    const ciel = this.dilemme('ciel')?.choix; if (ciel === 'forcer' || ciel === 'lever') a = clamp(a + (ciel === 'forcer' ? 1 : -1), 0, 4);
+    if (this.malade && this.dilemme('malade')?.choix === 'menager') a = Math.max(0, a - 1);
     if (this.e.avarie) { const q = this.dilemme('avarie'); if (q && q.choix !== 'risquer') a = Math.min(a, 1); } // tant que rien n'est décidé, le pilote lève le pied
     return a;
   }
+
+  /** Prochain gué en crue à moins de `dist` mètres, ou null. */
+  eauHaute(R, dist) { if (this.c.crue < TERRAIN.haute) return null; const L = R.route.dangers; for (let k = this.dangI; k < L.length && L[k].s < this.s + dist; k++) if (L[k].forme === 'gue') return L[k]; return null; }
 
   // ---- Dilemmes et avaries ----
   dilemme(genre) { return this.dilemmes.find((d) => d.genre === genre); }
   demander(R, d) {
     d.choix = null; d.depuis = R.t; if (DILEMMES.delai[d.genre]) d.fin = R.t + DILEMMES.delai[d.genre];
     if (!this.joueur) d.fin = Math.min(d.fin ?? Infinity, R.t + 5 + 25 * this.rand());
-    this.dilemmes.push(d);
+    this.dilemmes.push(d); if (this.joueur) R.onQuestion?.(this, d);
   }
   retirer(genre) { this.dilemmes = this.dilemmes.filter((d) => d.genre !== genre); }
   /** Réponse du joueur, de l'ordinateur ou de la consigne. */
   trancher(R, genre, choix, auto = false) {
     const d = this.dilemme(genre); if (!d) return; d.choix = choix; d.auto = auto; this.tPlan = 0;
+    if (this.joueur) this.noter(R, `${auto ? 'consigne appliquée' : 'ta décision'}, ${SUJETS[genre]} : ${nomChoix(genre, choix)}`, 'decision', true);
     if (genre === 'poussiere') { this.effet = choix === 'suivre' ? null : { al: choix === 'attaquer' ? 1 : -1, jusque: R.t + DILEMMES.effet[choix], autre: d.autre }; this.retirer(genre); }
   }
   /** Avaries, questions à poser et réponses en retard. Appelé toutes les 0,2 s. */
   vivre(R, dt) {
     const e = this.e, { route } = R, al = this.allure(R), i = this.i;
+    const gue = route.DG[i] && route.dangers[route.DG[i] - 1].forme === 'gue'; this.c.eau = gue && this.c.crue > 0 ? M.noyade(this.c.crue, this.vx) : 0;
     if (e.avarie) M.aggraver(e, dt, al < 2);
     else {
       this.retirer('avarie'); const T = M.tauxAvaries(this.f, e, al, route.RO[i], route.SF[i], this.c); let somme = 0; for (const x of T) somme += x;
@@ -114,7 +121,22 @@ export class Car {
     const b = route.bivouacs[this.bivDit + 1];
     if (b && b.s - this.s < DILEMMES.annonce) { this.bivDit = b.i; const rivaux = rivauxProches(R, this, b); if (rivaux.length && b.s > this.s + 2000) this.demander(R, { genre: 'bivouac', b: b.i, rivaux }); }
     const q = this.dilemme('bivouac'); if (q) { if (q.b <= this.bivVu) this.retirer('bivouac'); else if (Math.floor(R.t) % 10 === 0) q.rivaux = rivauxProches(R, this, route.bivouacs[q.b]); }
-    for (const d of this.dilemmes) if (!d.choix && R.t > (d.fin ?? Infinity)) this.trancher(R, d.genre, this.joueur ? parDefaut(d, this.plan.regles, e.avarie) : repondreBot(d, this, route), true);
+    this.c.pas = (this.dilemme('crue')?.choix ?? this.plan.regles.crue) !== 'foncer'; this.lents(R, dt);
+    for (const d of this.dilemmes) if (!d.choix && (R.t > (d.fin ?? Infinity) || this.s > (d.limite ?? Infinity))) this.trancher(R, d.genre, this.joueur ? parDefaut(d, this.plan.regles, e.avarie) : repondreBot(d, this, route), true);
+  }
+
+  /** Dilemmes lents : crue et mauvais temps annoncés, équipier malade. */
+  lents(R, dt) {
+    const e = this.e, X = DILEMMES.malade;
+    if (this.malade) {
+      e.fatigue = Math.min(1, e.fatigue + (dt / M.VEILLE) * X.fatigue); const q = this.dilemme('malade'); this.malade.reste -= q?.choix === 'menager' ? dt / X.menage : dt;
+      if (this.malade.reste <= 0) { this.malade = null; this.retirer('malade'); this.noter(R, 'l’équipier malade va mieux', 'info', true); }
+    } else if ((this.prochMal -= (dt * X.parHeure) / 3600) <= 0) {
+      this.prochMal = -Math.log(1 - this.rand()); this.malade = { reste: 3600 * (X.duree[0] + (X.duree[1] - X.duree[0]) * this.rand() ** 1.5) }; this.noter(R, 'a un équipier malade', 'incident'); this.demander(R, { genre: 'malade', fin: R.t + X.delai });
+    }
+    for (const g of ['crue', 'ciel']) { const d = this.dilemme(g); if (d && this.s > (d.s1 ?? d.s0)) this.retirer(g); }
+    if (R.t < this.tGuet) return; this.tGuet = R.t + 120;
+    for (const g of ['crue', 'ciel']) if (!this.dilemme(g) && R.t > this.finLent[g]) { const d = guetter(R.route, this.s, R.heureDepart + R.t / 3600, g); if (d) { this.finLent[g] = R.t + DILEMMES.lent.silence; this.demander(R, d); } }
   }
 
   // ---- Décisions du copilote et de l'équipe ----
@@ -127,7 +149,11 @@ export class Car {
       const b = route.bivouacs.find((x) => x.s - this.s > 0 && x.s - this.s < 700 && x.i > this.bivVu);
       if (b) {
         this.bivVu = b.i;
-        const q = this.dilemme('bivouac')?.choix, P = this.plan, r = P.regles, plan = q === 'arreter' ? { ...P, bivouacs: P.bivouacs.map((x, i) => (i === b.i ? { ...x, arret: 'oui' } : x)), regles: { ...r, pneus: r.pneus * 0.55, reparer: r.reparer * 0.5, repos: r.repos * 0.6 } } : P;
+        const D = this.dilemme('bivouac'), suite = route.bivouacs[b.i + 1]?.s ?? route.total, juste = e.fuel < M.besoinEssence(route, this.plan, this.f, this.s, suite) * 1.1;
+        let q = D?.choix, pret = ordrePrepare(this.plan.bivouacs[b.i].rival, q ? [] : rivauxProches(R, this, b), juste); if (!q && pret !== 'plan') { q = pret; this.noter(R, `ordre préparé, un rival est là : ${nomChoix('bivouac', q)}`, 'decision', true); }
+        // Un choix du joueur change ce seul bivouac, le temps de cette décision
+        const P = this.plan, r = P.regles, ici = (x, regles = r) => ({ ...P, bivouacs: P.bivouacs.map((y, i) => (i === b.i ? { ...y, ...x } : y)), regles }), dort = this.malade && this.dilemme('malade')?.choix === 'repos';
+        const plan = dort && q !== 'passer' ? ici({ arret: 'oui', repos: Math.max(DILEMMES.malade.repos, +P.bivouacs[b.i].repos || 0) }) : q === 'arreter' ? ici({ arret: 'oui' }, { ...r, pneus: r.pneus * 0.55, reparer: r.reparer * 0.5, repos: r.repos * 0.6 }) : P;
         const op = q === 'passer' ? null : M.decisionBivouac(route, plan, this.f, e, b.i, humiditePrevue(route, b, R.heureDepart + R.t / 3600));
         if (op) this.dernierBiv = b.i; if (op) this.stop = { s: b.s - 110 + (this.id % 14) * 16, aire: true, genre: 'bivouac', op, nom: b.nom };
       }
@@ -139,6 +165,7 @@ export class Car {
       else if (e.dmg[pire.id] >= Math.max(urg, 0.6)) this.arreterIci(R, 'mecanique', 80);
       else if (e.avarie && this.dilemme('avarie')?.choix === 'reparer') this.arreterIci(R, 'avarie', 120);
       else if (this.demande === 'mecanique' || this.demande === 'repos') { this.arreterIci(R, this.demande, 120); this.demande = null; }
+      else if (this.dilemme('crue')?.choix === 'attendre' && !this.dilemme('crue').attendu && this.eauHaute(R, 320)) { this.dilemme('crue').attendu = true; this.arreterIci(R, 'attente', Math.max(20, this.eauHaute(R, 320).s - this.s - 40)); }
       else if (this.pressionVoulue(R) !== e.pr) this.arreterIci(R, 'pression', 60);
     }
     while (this.virI < route.virages.length && route.virages[this.virI].s + route.virages[this.virI].len + 10 < this.s) this.virI++;
@@ -146,7 +173,7 @@ export class Car {
     // Bifurcations : une mauvaise lecture oblige à faire demi-tour
     while (this.navI < route.nav.length && route.nav[this.navI].s < this.s) {
       const g = route.nav[this.navI++];
-      if (!this.stop && this.rand() < M.effetTraces(R.cars.filter((o) => o !== this && o.s > g.s + 20).length, this.c.hum) * M.risqueErreur(e.fatigue, this.c, g.diff)) this.arreterIci(R, 'erreur', 60);
+      if (!this.stop && this.rand() < M.effetTraces(R.cars.filter((o) => o !== this && o.s > g.s + 20).length, this.c.hum) * M.risqueErreur(e.fatigue, this.c, g.diff) * (this.malade ? DILEMMES.malade.nav : 1)) this.arreterIci(R, 'erreur', 60);
     }
   }
 
@@ -177,20 +204,21 @@ export class Car {
     else if (st.genre === 'erreur') txt = 'se trompe de chemin et doit faire demi-tour';
     else if (st.genre === 'enlise') txt = 'est planté et sort les plaques';
     else if (st.genre === 'pression') txt = `s’arrête pour ${this.pressionVoulue(R) < e.pr ? 'dégonfler' : 'regonfler'} les pneus`;
+    else if (st.genre === 'attente') txt = 'attend que l’eau baisse devant un gué';
     else if (st.genre === 'repos') txt = `fait une pause de ${Math.round(dur / 60)} minutes`;
     this.etat = 'arret'; this.op = { ...st, debut: R.t, dur }; this.finOp = R.t + dur; this.stop = null; this.bloque = null;
-    this.noter(R, txt, ['bivouac', 'repos', 'pression'].includes(st.genre) ? 'arret' : 'incident');
+    this.noter(R, txt, ['bivouac', 'repos', 'pression', 'attente'].includes(st.genre) ? 'arret' : 'incident');
   }
 
   repartir(R) {
     const g = this.op.genre, e = this.e;
-    if (g === 'bivouac') M.appliquerArret(this.f, e, this.op.op);
+    if (g === 'bivouac') { M.appliquerArret(this.f, e, this.op.op); if (this.malade && this.op.op.repos >= DILEMMES.malade.repos) this.malade.reste = 0; }
     else if (g === 'crevaison') { e.creve = 0; e.secours--; e.usure *= 0.8; }
     else if (g === 'meche') e.creve = 0;
     else if (g === 'mecanique') for (const o of M.ORGANES) { e.dmg[o.id] = Math.min(e.dmg[o.id], INCIDENTS.mecanique.cible); e.avarie = null; }
     else if (g === 'avarie' && e.avarie) { const o = M.PANNES[e.avarie.k].organe; e.dmg[o] = Math.min(e.dmg[o], INCIDENTS.avarie.cible); e.avarie = null; }
     else if (g === 'panne') e.fuel = Math.min(this.f.res, INCIDENTS.panne.litres);
-    else if (g === 'repos') e.fatigue *= Math.exp(-INCIDENTS.repos.base / 60 / REPOS.constante);
+    else if (g === 'repos' || g === 'attente') e.fatigue *= Math.exp(-INCIDENTS[g].base / 60 / REPOS.constante);
     if (g !== 'erreur' && g !== 'enlise') e.pr = this.pressionVoulue(R); // tout arrêt laisse le temps de régler les pneus
     this.aide = R.t + (this.op.cote ? 50 : 25); // on pousse pour repartir
     if (g === 'enlise' && !this.op.cote) { if (++this.sauve > 3) { this.sauve = 0; this.placer(R, this.s, clamp(this.d, 1 - R.route.HW[this.i], R.route.HW[this.i] - 1)); R.nbSecours = (R.nbSecours || 0) + 1; } else this.man = { sens: -1, s: this.s, l: 0, t: 0 }; }
@@ -246,7 +274,7 @@ export class Car {
       const bord = Math.abs(d) - HW[j]; if (bord > 0) ro += 0.25;
       // En pente, retenir ou pousser la voiture prend sa part d'adhérence : il en reste moins pour tourner
       const muj = M.adherence(f, e, SF[j], pr, c), pousse = Math.min(0.8, (GR[j] < 0 ? 1.25 * Math.max(0, -GR[j] - 0.03) : GR[j]) / muj), kapE = kap / Math.sqrt(1 - pousse * pousse);
-      let lim = M.vLimite(f, e, al, pr, ro, KV[j], SF[j], kapE / croit, c);
+      let lim = M.vLimite(f, e, al, pr, ro, KV[j], SF[j], kapE / croit, c); if (route.DG[j]) lim = Math.min(lim, vGue(route, j, this.c));
       if (bord > 0.5) lim = Math.min(lim, 16 - 5 * Math.min(2, bord)); // hors du chemin, on revient doucement
       if (w !== 0) lim *= 0.985; // hors trajectoire, la surface est moins propre
       if (st) { const r = st.s - j * STEP; lim = Math.min(lim, r > 0 ? Math.sqrt(2 * 2.4 * r) + 0.5 : 0); }
@@ -338,7 +366,7 @@ export class Car {
     let m = 0; while (m < H - 1 && V[m + 1] < V[m] - 0.02) m++; // premier creux du profil de vitesse
     if (V[m] > this.vx + 1.5 || (V[m] > this.vx - 1 && m > 0)) return 0;
     const { route } = R, j = Math.min(route.N - 2, this.i + 1 + m), f = this.f, e = this.e, c = { hum: this.c.hum, passees: this.c.passees, crue: this.c.crue, nuit: 0, pluie: 0, vis: 0 }, ro = rugosite(route, j, this.pD[m], c);
-    const l = [M.vLimite(f, e, al, pr, 0, 0, route.SF[j], this.pK[m], c), M.vLimite(f, e, al, pr, ro, 0, route.SF[j], 0, c), M.vLimite(f, e, al, pr, 0, route.KV[j], route.SF[j], 0, c), M.vLimite(f, e, al, pr, 0, 0, route.SF[j], 0, this.c)], k = l.indexOf(Math.min(...l));
+    const l = [M.vLimite(f, e, al, pr, 0, 0, route.SF[j], this.pK[m], c), Math.min(vGue(route, j, this.c), M.vLimite(f, e, al, pr, ro, 0, route.SF[j], 0, c)), M.vLimite(f, e, al, pr, 0, route.KV[j], route.SF[j], 0, c), M.vLimite(f, e, al, pr, 0, 0, route.SF[j], 0, this.c)], k = l.indexOf(Math.min(...l));
     return k === 1 ? (ro > route.RB[j] + creux(route.SF[j], c) ? 2 : 3) : [1, 0, 4, 6][k];
   }
 

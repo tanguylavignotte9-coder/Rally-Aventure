@@ -97,7 +97,7 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .fil{left:16px;bottom:132px;width:340px;display:flex;flex-direction:column-reverse;gap:4px}.sans-synthe .fil{bottom:16px}.fil div{background:#0c1417cc;border-radius:4px;padding:5px 10px;font-size:13.5px;border-left:3px solid var(--trait)}.fil .double{border-color:var(--or)}.fil .incident{border-color:var(--grave)}.fil .chat{border-color:var(--ok)}
 .stand{right:16px;top:14px;bottom:16px;width:340px;overflow:auto;background:#0c1417ec;border-radius:8px;padding:14px}
 .stand h3{margin:16px 0 8px}.stand h3:first-child{margin-top:0}
-.journal{font-size:13px;max-height:170px;overflow:auto}.journal div{padding:3px 0;border-top:1px solid var(--trait)}
+.journal{font-size:13px;max-height:170px;overflow:auto}.journal.retour{max-height:38vh;font-size:14px}.journal .incident b{color:var(--or)}.journal div{padding:3px 0;border-top:1px solid var(--trait)}
 .apercu{left:16px;bottom:16px;background:#0c1417e8;border-radius:8px;padding:16px 20px;max-width:430px}
 .bascule,.cams select{display:none}
 @media (max-width:1050px){.prep,.duo{grid-template-columns:minmax(0,1fr)}.prep>aside{position:static}.fil{display:none}}

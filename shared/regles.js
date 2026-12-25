@@ -9,6 +9,7 @@ export const COURSE = {
   dureeVisee: 24,       // h, ordre de grandeur annoncé aux joueurs
   pas: 0.02,            // s entre deux calculs de la physique
   envois: 30,           // instantanés par seconde envoyés aux navigateurs
+  alerteMin: 180,       // s qui doivent rester pour répondre : en dessous, prévenir le téléphone ne sert à rien
   vitesses: [1, 5, 20, 60], // accélérations proposées à l'organisateur
 };
 
@@ -28,6 +29,7 @@ export const INCIDENTS = {
   enlise: { nom: 'Planté', base: 140, alea: 190 },
   avarie: { nom: 'Répare une avarie', base: 800, cible: 0.25 },
   pression: { nom: 'Change la pression', base: 150 }, // compresseur au bord du chemin ; gratuit pendant tout autre arrêt
+  attente: { nom: 'Attend la décrue', base: 2400 }, // l'équipage en profite pour dormir
   repos: { nom: 'Pause', base: 1200 },
   bivouac: { nom: 'Bivouac' },
 };
@@ -39,7 +41,7 @@ export const SERVICE = { base: 240, avarie: 420, essence: 40, litresParSeconde: 
 export const REPOS = { constante: 45, court: 15, normal: 35, long: 50 };
 
 /** Consignes automatiques : valeur de départ et bornes, en %. meteo : crans d'allure en moins par mauvais temps ; pari : pneus choisis pour quel temps. */
-export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90, meteo: 0, pari: 'prevision', avarie: 'equipage', poussiere: 'suivre' };
+export const REGLES_DEFAUT = { pneus: 65, reparer: 45, repos: 60, duel: 'fairplay', urgence: 90, meteo: 0, pari: 'prevision', avarie: 'equipage', poussiere: 'suivre', crue: 'pas', ciel: 'plan', malade: 'continuer' };
 /** Crans proposés aux joueurs pour chaque consigne : valeur en %, nom. */
 export const CRANS = {
   pneus: [[50, 'Tôt'], [65, 'Normal'], [75, 'Tard'], [90, 'Très tard']],
@@ -65,11 +67,31 @@ export const AVIS = [{ nom: 'sans doute bénin', g: 0.55 }, { nom: 'difficile à
  * Dilemmes. delai : secondes de course pour répondre avant que la consigne décide ; rival : mètres en deçà desquels un concurrent compte ;
  * annonce : distance à laquelle on parle du bivouac ; poussiere : densité et durée avant de poser la question, puis silence ; effet : durée d'une attaque ou d'un relâchement.
  */
-export const DILEMMES = { delai: { avarie: 240, poussiere: 90 }, rival: 9000, annonce: 14000, poussiere: { dens: 0.2, duree: 50, silence: 2700 }, effet: { attaquer: 480, relacher: 150 } };
+export const DILEMMES = { delai: { avarie: 240, poussiere: 90 }, rival: 9000, annonce: 14000, poussiere: { dens: 0.2, duree: 50, silence: 2700 }, effet: { attaquer: 480, relacher: 150 },
+  // Dilemmes lents : annoncés longtemps à l'avance, sur la foi de la prévision. horizon : m de route où l'on regarde ; zone : m concernés ; silence : s avant d'en reposer un semblable
+  lent: { horizon: [55e3, 130e3], zone: 45e3, silence: 5.5 * 3600, vitesse: 72, crue: 0.62, ciel: 0.6 },
+  // Équipier malade : cas par heure ; duree : heures, cachée ; menage : part qui en reste en levant le pied ; fatigue et nav : effets ; repos : min au bivouac pour le remettre sur pied ; delai : s pour répondre
+  malade: { parHeure: 0.028, duree: [1, 6], menage: 0.5, fatigue: 0.7, nav: 1.8, repos: 60, delai: 5400 },
+};
+/** Situations où une consigne répond à la place du joueur : nom et ce qu'il faut savoir. */
+export const SITUATIONS = {
+  avarie: ['Une pièce lâche', 'L’équipage ne connaît pas la gravité réelle : son avis se trompe parfois, dans les deux sens.'],
+  poussiere: ['Coincé dans la poussière', 'On voit mal derrière un autre, mais ses traces montrent le chemin.'],
+  crue: ['Des gués en crue devant', 'L’eau freine et peut entrer dans le moteur. Elle finit par redescendre, s’il ne pleut plus.'],
+  ciel: ['Le ciel se gâte devant', 'Passer plus tôt ou plus tard change parfois tout, parfois rien : la prévision se trompe.'],
+  malade: ['Un équipier malade', 'Personne ne sait combien de temps cela durera.'],
+};
+/** Résumé au retour : absence : s de course sans regarder avant d'en proposer un ; lignes : événements montrés au plus. */
+export const RETOUR = { absence: 900, lignes: 40 };
+/** Ordre préparé pour un bivouac disputé : ce que fait l'équipage selon les rivaux qu'il y trouve, sans attendre de réponse. */
+export const RIVAL = { plan: 'Ne pas s’en occuper', contre: 'S’il s’arrête, passer', imiter: 'Faire comme lui' };
 /** Consignes appliquées quand le joueur ne répond pas. */
 export const CONSIGNES = {
   avarie: { equipage: 'Laisser l’équipage juger', reparer: 'Réparer tout de suite', menager: 'Rouler doucement', risquer: 'Garder le rythme' },
   poussiere: { suivre: 'Rester derrière', attaquer: 'Tenter de passer', relacher: 'Laisser filer' },
+  crue: { foncer: 'Passer au rythme prévu', pas: 'Traverser au pas', attendre: 'Attendre la décrue' },
+  ciel: { plan: 'Garder le plan', forcer: 'Accélérer avant', lever: 'Lever le pied avant' },
+  malade: { continuer: 'Continuer', menager: 'Rouler doucement', repos: 'Dormir au bivouac' },
 };
 
 /** Bifurcations : ouvrir la piste est difficile, suivre des traces aide. Facteurs sur le risque d'erreur ; voitures : nombre de passages qui donnent de belles traces. */
@@ -79,12 +101,12 @@ export const TRACES = { ouvreur: 1.6, suivi: 0.6, voitures: 5 };
  * Terrain vivant : le chemin change avec les passages, la pluie, le vent et l'altitude. Listes dans l'ordre des sols (SURFACES).
  * passages : voitures qui suffisent à nettoyer la piste, ou à la creuser ; balai : adhérence perdue par celui qui ouvre sur sol sec, couvert de gravier libre et
  * de poussière ; ornieres : dureté que les passages ajoutent ; sec : part de cet effet quand le sol est sec ; moyenne : voitures déjà passées, pour l'estimation ;
- * gue : dureté ajoutée par une crue ; eau : résistance de l'eau, basse puis en crue ; montee : heures écoulées depuis la pluie et part de la crue qui en vient ;
+ * gue : dureté ajoutée par une crue ; eau : résistance de l'eau, basse puis en crue ; pas : m/s dans un gué haut quand la consigne est d'y aller au pas ; noyade : avaries par heure passée dans l'eau d'une crue à 30 km/h, au cube de la vitesse ; montee : heures écoulées depuis la pluie et part de la crue qui en vient ;
  * vent : m/s par grand vent ; plateau : altitude des plus hauts plateaux, en m ; air : puissance perdue par km d'altitude ; froid : degrés perdus par m ; tempere : altitude sans correction.
  */
 export const TERRAIN = {
   passages: 8, balai: [0.02, 0.05, 0.012, 0.025, 0.035, 0.005], ornieres: [0.07, 0.02, 0, 0.12, 0.04, 0], sec: 0.3, moyenne: 5,
-  gue: 0.5, eau: [0.03, 0.14], montee: [[0, 0.5], [0.8, 0.8], [1.7, 1], [2.8, 0.85], [4.5, 0.5], [7, 0.2]], haute: 0.6,
+  gue: 0.5, eau: [0.03, 0.14], noyade: 12, pas: 7, montee: [[0, 0.5], [0.8, 0.8], [1.7, 1], [2.8, 0.85], [4.5, 0.5], [7, 0.2]], haute: 0.6,
   vent: 11, plateau: 2400, air: 0.1, froid: 0.0035, tempere: 700,
 };
 /** Ordre de départ souhaité. Les équipes qui veulent la même place sont tirées au sort entre elles. */

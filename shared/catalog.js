@@ -7,7 +7,7 @@ export const BUDGET = 640;
 export const VEHICULES = [
   { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1010, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.09, res: 130, conso: 0.96, robust: 0.9, larg: 1.75,
     desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
-  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 256, masse: 1460, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.13, res: 225, conso: 1.04, robust: 1, larg: 2.05,
+  { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 243, masse: 1460, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.13, res: 225, conso: 1.04, robust: 1, larg: 2.05,
     desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses'], moins: ['Motricité en côte, sable et boue'] },
   { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 360, kw: 284, masse: 1660, cda: 1.3, vmax: 47, mot: 4, emp: 2.8, travel: 1.02, res: 250, conso: 1.08, robust: 1.08, larg: 2.0,
     desc: 'Le choix polyvalent : à l’aise partout, sans point faible. Idéal pour débuter.', plus: ['Polyvalent', 'Bonne motricité'], moins: ['Aucun domaine où il domine'] },
@@ -28,7 +28,7 @@ export function effets(o) {
 // Chaque option forte a un défaut : aucune n'est bonne sur tous les parcours (vérifié par `npm run meta`).
 export const OPTIONS = {
   moteur: { nom: 'Préparation moteur', choix: [
-    opt('fiable', 'Endurance', 0, 'Moins puissant, mais sobre, rarement en panne et peu sensible à l’altitude.', { kw: 0.8, air: 0.5, usure: 0.85, conso: 0.95 }),
+    opt('fiable', 'Endurance', 0, 'Moins puissant, mais sobre, rarement en panne et peu sensible à l’altitude.', { kw: 0.8, air: 0.7, usure: 0.85, conso: 0.95 }),
     opt('standard', 'Standard', 25, 'Réglage d’origine.', { kw: 1, usure: 1, conso: 1 }),
     opt('course', 'Course', 50, 'Très puissant. Boit davantage, chauffe, tombe plus souvent en panne et s’essouffle en altitude.', { kw: 1.28, air: 1.4, usure: 1.25, conso: 1.06 }) ] },
   suspension: { nom: 'Suspension', choix: [
@@ -44,7 +44,7 @@ export const OPTIONS = {
   phares: { nom: 'Éclairage', choix: [
     opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 28, brume: 1 }),
     opt('large', 'Large faisceau', 45, 'Éclaire bas et large : perce le brouillard, mais porte moins loin.', { nuit: 31, brume: 0.5 }),
-    opt('laser', 'Longue portée', 78, 'Voit très loin par nuit claire. Éblouit dans le brouillard et, la nuit, dans la poussière.', { nuit: 41, brume: 1.25 }) ] },
+    opt('laser', 'Longue portée', 85, 'Voit très loin par nuit claire. Éblouit dans le brouillard et, la nuit, dans la poussière.', { nuit: 41, brume: 1.25 }) ] },
   pieces: { nom: 'Pièces embarquées', choix: [
     opt('mini', 'Trousse légère', 0, 'Rien en trop, mais les réparations en route s’éternisent.', { rep: 0.85, kg: 0 }),
     opt('kit', 'Kit raid', 20, 'De quoi se dépanner.', { rep: 1, kg: 45 }),

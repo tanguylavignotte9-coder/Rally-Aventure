@@ -7,6 +7,8 @@ import { vuePreparer } from '/ui/preparer.js';
 import { vueDirect } from '/ui/direct.js';
 import { vueWiki } from '/ui/wiki.js';
 import { enAttente } from '/ui/dilemmes.js';
+import { dialogueAlertes, reprendreAlertes } from '/ui/alertes.js';
+import { montrerRetour } from '/ui/retour.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
 globalThis.app = app;
@@ -16,6 +18,11 @@ app.envoyer = (o) => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify(
 app.heureCourse = () => app.meta.heureDepart + (app.T || 0) / 3600;
 /** Heure de départ utilisée pour les estimations : la vraie, ou celle qui est programmée. */
 app.heureDepart = () => { if (app.meta.phase !== 'inscription') return app.meta.heureDepart; const d = new Date(app.meta.departPrevu); return d.getHours() + d.getMinutes() / 60; };
+
+app.reglerAlertes = () => dialogueAlertes(app);
+/** Dit au serveur si le jeu est sous les yeux du joueur : c'est ce qui décide des alertes et du résumé au retour. */
+const visible = () => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify({ t: 'visible', oui: !document.hidden })); };
+document.addEventListener('visibilitychange', visible);
 
 const $ = (id) => document.getElementById(id);
 const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], wiki: ['Wiki', vueWiki] };
@@ -34,7 +41,7 @@ function dessinerOnglets() {
 let graine = null, essai = 0;
 function connecter() {
   const ws = (app.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)); ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { essai = 0; const j = localStorage.getItem('jeton'); if (j) app.envoyer({ t: 'login', jeton: j }); else portail(); };
+  ws.onopen = () => { essai = 0; visible(); const j = localStorage.getItem('jeton'); if (j) app.envoyer({ t: 'login', jeton: j }); else portail(); };
   ws.onclose = () => { $('statut').textContent = 'Connexion perdue, nouvelle tentative…'; setTimeout(connecter, Math.min(8000, 600 * 2 ** essai++)); };
   ws.onmessage = ({ data }) => {
     if (typeof data !== 'string') { app.dire('instantane', data); return; }
@@ -43,7 +50,8 @@ function connecter() {
     else if (m.t === 'live') { app.live = m; app.T = m.T; app.meta.vitesse = m.v; app.dire('live', m); statut(); }
     else if (m.t === 'moi') { const avant = app.moi, cle = (x) => x?.dilemmes?.filter((d) => !d.choix).map((d) => d.genre).join() ?? ''; app.moi = m; if (cle(avant) !== cle(m)) { dessinerOnglets(); if (enAttente(app) && cle(m).length > cle(avant).length) toast('Ton équipage a besoin d’une décision.'); } app.dire('moi', m); }
     else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); }
-    else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); }
+    else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); reprendreAlertes(app); }
+    else if (m.t === 'retour') montrerRetour(app, m);
     else if (m.t === 'refus') { if (m.txt) app.dire('refus', m.txt); else { localStorage.removeItem('jeton'); portail('Le serveur a redémarré et les comptes ont été effacés. Recrée le tien pour continuer.'); } }
     else if (m.t === 'info') toast(m.txt, m.niveau);
   };
@@ -96,7 +104,7 @@ $('compte').onclick = () => {
   const d = $('dialogue'), m = app.meta; if (!m?.moi) return;
   const local = (t) => new Date(t - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
   const adm = (o) => app.envoyer({ t: 'admin', ...o }), code = h('input', { type: 'password', placeholder: 'Code organisateur', 'aria-label': 'Code organisateur' }), date = h('input', { type: 'datetime-local', value: local(m.departPrevu || Date.now()), 'aria-label': 'Date de départ' });
-  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
+  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
     ...(m.admin ? [
       m.phase === 'inscription' && h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant'))),
       h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...COURSE.vitesses.map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),
