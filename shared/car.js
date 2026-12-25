@@ -14,7 +14,7 @@ export const HORS_COURSE = { attente: 1, fini: 1 };
 export class Car {
   constructor({ id, nom, joueur = null, couleur = '#d33', numero = 1, f, setup, plan, rand, audace = 0.5 }) {
     Object.assign(this, { id, nom, joueur, couleur, numero, f, setup, plan, rand, audace });
-    this.e = M.etatInitial(f, setup);
+    this.e = M.etatInitial(f, setup); this.e.pr = plan.secteurs[0].pr;
     this.etat = 'attente'; this.tDepart = 0; this.tFin = null;
     this.i = 0; this.s = 0; this.d = 0; this.x = 0; this.z = 0; this.psi = 0;
     this.vx = 0; this.vy = 0; this.r = 0; this.delta = 0; this.ax = 0; this.ay = 0;
@@ -75,7 +75,7 @@ export class Car {
 
   secteur(R) { return Math.min(R.route.secteurs.length - 1, Math.floor(this.s / R.route.secteurs[0].s1)); }
   allure(R) {
-    let a = this.ordre?.al ?? M.allureTenue(this.plan, this.secteur(R), this.c);
+    let a = M.allureTenue(this.plan, this.secteur(R), this.c, this.ordre?.al);
     if (this.effet) a = clamp(a + this.effet.al, 0, 4);
     if (this.e.avarie) { const q = this.dilemme('avarie'); if (q && q.choix !== 'risquer') a = Math.min(a, 1); } // tant que rien n'est décidé, le pilote lève le pied
     return a;
@@ -137,7 +137,8 @@ export class Car {
       else if (e.creve) this.arreterIci(R, 'meche', 45);
       else if (e.dmg[pire.id] >= Math.max(urg, 0.6)) this.arreterIci(R, 'mecanique', 80);
       else if (e.avarie && this.dilemme('avarie')?.choix === 'reparer') this.arreterIci(R, 'avarie', 120);
-      else if (this.demande) { this.arreterIci(R, this.demande, 120); this.demande = null; }
+      else if (this.demande === 'mecanique' || this.demande === 'repos') { this.arreterIci(R, this.demande, 120); this.demande = null; }
+      else if (this.pressionVoulue(R) !== e.pr) this.arreterIci(R, 'pression', 60);
     }
     while (this.virI < route.virages.length && route.virages[this.virI].s + route.virages[this.virI].len + 10 < this.s) this.virI++;
     while (this.dangI < route.dangers.length && route.dangers[this.dangI].s + route.dangers[this.dangI].len + 5 < this.s) this.dangI++;
@@ -147,6 +148,9 @@ export class Car {
       if (!this.stop && this.rand() < M.effetTraces(R.cars.filter((o) => o !== this && o.s > g.s + 20).length, this.c.hum) * M.risqueErreur(e.fatigue, this.c, g.diff)) this.arreterIci(R, 'erreur', 60);
     }
   }
+
+  /** Pression demandée par le plan. On regarde un peu devant : au changement de secteur, elle doit déjà être bonne. */
+  pressionVoulue(R) { const S = R.route.secteurs; return this.plan.secteurs[Math.min(S.length - 1, Math.floor((this.s + 400) / S[0].s1))].pr; }
 
   arreterIci(R, genre, dist) {
     const lim = R.route.total - 200; if (this.s + dist > lim) return;
@@ -159,7 +163,7 @@ export class Car {
 
   commencerArret(R) {
     const st = this.stop, e = this.e, f = this.f;
-    let dur = st.genre === 'bivouac' ? 0 : M.dureeIncident(st.genre, f, { dmg: e.dmg, hasard: this.rand }), txt = '';
+    let dur = st.genre === 'bivouac' ? 0 : M.dureeIncident(st.genre, f, { dmg: e.dmg, avarie: !!e.avarie, hasard: this.rand }), txt = '';
     if (st.genre === 'bivouac') {
       const det = M.dureeArret(f, e, st.op); dur = det.total;
       const l = []; if (st.op.litres > 0) l.push('essence'); if (st.op.pneu >= 0) l.push('pneus'); if (det.reparation) l.push('réparations'); if (st.op.repos) l.push(`repos ${st.op.repos} min`);
@@ -171,9 +175,10 @@ export class Car {
     else if (st.genre === 'panne') txt = 'est en panne sèche et attend l’assistance';
     else if (st.genre === 'erreur') txt = 'se trompe de chemin et doit faire demi-tour';
     else if (st.genre === 'enlise') txt = 'est planté et sort les plaques';
+    else if (st.genre === 'pression') txt = `s’arrête pour ${this.pressionVoulue(R) < e.pr ? 'dégonfler' : 'regonfler'} les pneus`;
     else if (st.genre === 'repos') txt = `fait une pause de ${Math.round(dur / 60)} minutes`;
     this.etat = 'arret'; this.op = { ...st, debut: R.t, dur }; this.finOp = R.t + dur; this.stop = null; this.bloque = null;
-    this.noter(R, txt, st.genre === 'bivouac' || st.genre === 'repos' ? 'arret' : 'incident');
+    this.noter(R, txt, ['bivouac', 'repos', 'pression'].includes(st.genre) ? 'arret' : 'incident');
   }
 
   repartir(R) {
@@ -185,6 +190,7 @@ export class Car {
     else if (g === 'avarie' && e.avarie) { const o = M.PANNES[e.avarie.k].organe; e.dmg[o] = Math.min(e.dmg[o], INCIDENTS.avarie.cible); e.avarie = null; }
     else if (g === 'panne') e.fuel = Math.min(this.f.res, INCIDENTS.panne.litres);
     else if (g === 'repos') e.fatigue *= Math.exp(-INCIDENTS.repos.base / 60 / REPOS.constante);
+    if (g !== 'erreur' && g !== 'enlise') e.pr = this.pressionVoulue(R); // tout arrêt laisse le temps de régler les pneus
     this.aide = R.t + (this.op.cote ? 50 : 25); // on pousse pour repartir
     if (g === 'enlise' && !this.op.cote) { if (++this.sauve > 3) { this.sauve = 0; this.placer(R, this.s, clamp(this.d, 1 - R.route.HW[this.i], R.route.HW[this.i] - 1)); R.nbSecours = (R.nbSecours || 0) + 1; } else this.man = { sens: -1, s: this.s, l: 0, t: 0 }; }
     this.etat = 'course'; this.op = null; this.tPlan = 0; this.pH = 0; this.tr = null; this.tBloque = 0; this.tTravers = 0;
@@ -279,7 +285,7 @@ export class Car {
   }
 
   planifier(R) {
-    const { route } = R, al = this.allure(R), pr = this.plan.secteurs[this.secteur(R)].pr, v = Math.max(this.vx, 3);
+    const { route } = R, al = this.allure(R), pr = this.e.pr, v = Math.max(this.vx, 3);
     const freine = clamp(this.freinage(R, al) * 0.8, 1.2, 3.3), H = clamp(Math.round((v * v) / (2 * freine) / STEP) + 9, 12, NP); // on regarde aussi loin qu'il faut pour s'arrêter
     // Voisins proches et poussière
     const sg = this._sg ??= []; sg.length = 0;
@@ -338,7 +344,7 @@ export class Car {
   // ---- Volant, gaz, frein ----
   piloter(R) {
     const { route } = R, v = Math.max(this.vx, 1), f = this.f, b = f.L - f.a, si = route.SF[this.i];
-    const lire = (A, s) => this.lire(A, s), hum = this.c.hum, prise = M.adherence(f, this.e, si, this.plan.secteurs[this.secteur(R)].pr, hum) * G;
+    const lire = (A, s) => this.lire(A, s), hum = this.c.hum, prise = M.adherence(f, this.e, si, this.e.pr, hum) * G;
     // Écarts de position et de cap par rapport à la trajectoire prévue. Le cap est celui de la marche, pas celui de la caisse.
     const u = this.s / STEP - this.i, th = route.TH[this.i] + (route.TH[this.i + 1] - route.TH[this.i]) * clamp(u, 0, 1), Kr = route.K[this.i];
     const derive = this.vx > 3.5 ? Math.atan2(this.vy, this.vx) : 0, pente = (lire(this.pD, this.s + 5) - lire(this.pD, this.s)) / 5;
@@ -391,7 +397,7 @@ export class Car {
 
   /** Voiture de travers ou au bord : on se remet dans le sens de la marche en avançant et reculant au pas, volant braqué. */
   manoeuvrer(R) {
-    const { route } = R, f = this.f, m = this.man, th = route.TH[this.i], hw = route.HW[this.i], si = route.SF[this.i], pr = this.plan.secteurs[this.secteur(R)].pr; m.t += DT;
+    const { route } = R, f = this.f, m = this.man, th = route.TH[this.i], hw = route.HW[this.i], si = route.SF[this.i], pr = this.e.pr; m.t += DT;
     let ec = this.psi - th; ec -= Math.round(ec / (2 * Math.PI)) * 2 * Math.PI;
     // De côté, on vise le milieu du chemin
     const but = clamp(-this.d * 0.18, -0.5, 0.5), e = ec - but, tourne = Math.abs(e) > 0.12 ? -Math.sign(e) * m.sens * Math.min(0.55, Math.abs(e) * 1.5) : 0;
@@ -409,7 +415,7 @@ export class Car {
     if (m.t > 45) { this.man = null; this.vx = 0; this.stop = { s: this.s, genre: 'enlise' }; this.commencerArret(R); }
   }
   physique(R) {
-    const { route } = R, f = this.f, e = this.e, i = this.i, u = clamp(this.s / STEP - i, 0, 1), al = this.allure(R), pr = this.plan.secteurs[this.secteur(R)].pr, c = this.c, m = M.masse(f, e);
+    const { route } = R, f = this.f, e = this.e, i = this.i, u = clamp(this.s / STEP - i, 0, 1), al = this.allure(R), pr = e.pr, c = this.c, m = M.masse(f, e);
     const si = route.SF[i], hw = route.HW[i]; let ro = rugosite(route, i, this.d);
     const hors = Math.abs(this.d) - f.larg * 0.3 - hw, aire = this.aire(R);
     if (hors > 0) ro = Math.min(1.2, ro + (aire ? 0 : 0.3));

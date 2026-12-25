@@ -89,6 +89,8 @@ export function vueDirect(el, app) {
     const n = M.niveauRisque(M.risqueSortie(f, m.e, m.al, m.c, m.dens)), l = M.causesRisque(f, m.e, m.c, m.dens);
     return h('p.petit', {}, h(`span.risque.r${n}`, {}, `Risque de faute ${RISQUES[n].nom}`), l.length ? ` : ${l.join(', ')}` : '');
   }
+  /** La consigne météo retient-elle le pilote en ce moment ? */
+  const baisse = (m) => { const plan = app.meta.plan ?? app.meta.inscription?.plan; return !!plan?.regles.meteo && m.etat === 'course' && M.mauvaisTemps(m.c); };
   function dessinerStand() {
     const m = app.moi; stand.hidden = app.meta.monId === null || !m; el.classList.toggle('avec-stand', !stand.hidden); if (stand.hidden) return; 
     const s = app.meta.inscription?.setup; if (!s) return; const f = (fEquipe ??= fiche(s)), e = m.e, R = app.route, km = m.s / 1000, prochain = R.bivouacs.find((b) => b.s > m.s), k = Math.min(app.route.secteurs.length - 1, Math.floor(m.s / R.secteurs[0].s1)), jy = J.el?.scrollTop ?? 0;
@@ -98,14 +100,14 @@ export function vueDirect(el, app) {
     chat ??= h('input', { placeholder: 'Message à tous', 'aria-label': 'Message à tous', maxlength: '200', style: 'width:100%', onkeydown: (ev) => { if (ev.key === 'Enter' && chat.value.trim()) { app.envoyer({ t: 'chat', txt: chat.value }); chat.value = ''; chat.blur(); } } });
     zInfos.replaceChildren(h('div.rang', {}, h('h3', {}, 'Mon équipe'), h('button.discret.bascule.pousse', { onpointerdown: () => { ouvert = false; stand.classList.remove('ouvert'); } }, 'Fermer')), h('p', {}, h('b', {}, etat)),
       h('p.petit.muet', {}, `Secteur ${k + 1}, km ${Math.round(km)}. ${prochain ? `Bivouac ${prochain.nom} dans ${Math.round((prochain.s - m.s) / 1000)} km.` : 'Dernière ligne droite avant l’arrivée.'} `), ...devant(m, k),
-      autonomie(m, f, prochain), echelle('usure', e.usure, { nom: `Pneus ${PNEUS[e.pneu].nom}`, aide: 'Usés, ils glissent et crèvent davantage.' }), echelle('fatigue', e.fatigue, { nom: 'Pilote', aide: 'Un pilote fatigué est plus lent et fait des fautes.' }), risque(f, m),
+      autonomie(m, f, prochain), echelle('usure', e.usure, { nom: `Pneus ${PNEUS[e.pneu].nom}`, aide: `Pression ${M.PRESSIONS[e.pr].nom.toLowerCase()}. Usés, ils glissent et crèvent davantage.` }), echelle('fatigue', e.fatigue, { nom: 'Pilote', aide: 'Un pilote fatigué est plus lent et fait des fautes.' }), risque(f, m),
       ...M.ORGANES.map((o) => echelle('degats', e.dmg[o.id], { nom: o.nom.split(' ')[0], aide: `${o.nom}. Effet des dégâts : ${o.effet}.` })), h('p.petit.muet', {}, `${e.secours} roue${e.secours > 1 ? 's' : ''} de secours. Trains en stock : ${PNEUS.map((p, i) => e.stock[i] && `${e.stock[i]} ${p.nom.toLowerCase()}`).filter(Boolean).join(', ') || 'aucun'}.`));
     zInfos.append(...rivaux()); const cd = cleDilemmes(app); if (cd !== cleD) { cleD = cd; zDil.replaceChildren(...cartesDilemmes(app)); }
     zJournal.replaceChildren(h('h3', {}, 'Journal de bord'), J.el); if (!chat.isConnected) stand.append(h('div', { style: 'margin-top:12px' }, chat)); J.el.scrollTop = jy;
-    const cle = JSON.stringify([m.al, m.ordre, arretOk, m.demande, duree_, m.etat === 'fini']); if (cle === cleCmd) return; cleCmd = cle;
-    zCmd.replaceChildren(h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')),
+    const cle = JSON.stringify([m.al, m.ordre, arretOk, m.demande, duree_, m.etat === 'fini', baisse(m)]); if (cle === cleCmd) return; cleCmd = cle;
+    zCmd.replaceChildren(h('h3', {}, 'Allure'), h('div.rang', {}, boutonsAllure(m.al, (al) => ordre({ type: 'allure', al, duree: duree_ }), m.etat === 'fini'), m.ordre && h('button.discret.petit', { onclick: () => ordre({ type: 'allure', al: null }) }, 'Revenir au plan')), baisse(m) && h('p.petit.muet', {}, 'Allure baissée par ta consigne de mauvais temps.'),
       h('div.segment', { style: 'margin-top:8px' }, [['secteur', 'Ce secteur'], ['course', 'Jusqu’à l’arrivée']].map(([a, n]) => h('button', { 'aria-pressed': duree_ === a, onclick: () => { duree_ = a; dessinerStand(); } }, n))),
-      h('h3', {}, 'S’arrêter maintenant'), h('div.rang', {}, h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'mecanique' }), bulle: 'Remet les organes très abîmés en état de rouler. Bien plus lent qu’au bivouac.' }, 'Réparer'), h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'repos' }), bulle: 'L’équipage se repose au bord du chemin.' }, `Pause ${INCIDENTS.repos.base / 60} min`), m.demande && h('button.discret', { onclick: () => ordre({ type: 'annuler' }) }, 'Annuler')),
+      h('h3', {}, 'S’arrêter maintenant'), h('div.rang', {}, h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'mecanique' }), bulle: 'Remet les organes très abîmés en état de rouler, et répare la pièce qui a lâché s’il y en a une. Bien plus lent qu’au bivouac.' }, 'Réparer'), h('button', { disabled: !arretOk, onclick: () => ordre({ type: 'arret', genre: 'repos' }), bulle: 'L’équipage se repose au bord du chemin.' }, `Pause ${INCIDENTS.repos.base / 60} min`), m.demande && h('button.discret', { onclick: () => ordre({ type: 'annuler' }) }, 'Annuler')),
       h('p', {}, h('button', { style: 'width:100%', onclick: () => app.aller('preparer') }, 'Revoir la stratégie')));
   }
 

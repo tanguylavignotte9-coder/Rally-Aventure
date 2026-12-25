@@ -27,6 +27,7 @@ export const INCIDENTS = {
   erreur: { nom: 'Demi-tour', base: 90, alea: 300 },
   enlise: { nom: 'Planté', base: 140, alea: 190 },
   avarie: { nom: 'Répare une avarie', base: 800, cible: 0.25 },
+  pression: { nom: 'Change la pression', base: 150 }, // compresseur au bord du chemin ; gratuit pendant tout autre arrêt
   repos: { nom: 'Pause', base: 1200 },
   bivouac: { nom: 'Bivouac' },
 };

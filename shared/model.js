@@ -28,9 +28,9 @@ export const ALLURES = [
 ];
 // Pression des pneus
 export const PRESSIONS = [
-  { nom: 'Basse', mu: [1.07, 1.02, 1, 1.02, 0.99, 0.95], crr: [0.72, 1.12, 1.12, 1.1, 1.18, 1.3], punct: 1.7, usure: 1.2, vmax: 36, desc: 'Idéale dans le sable. Fragile sur les cailloux.' },
+  { nom: 'Basse', mu: [1.12, 1.01, 0.98, 1.02, 0.97, 0.93], crr: [0.5, 1.1, 1.2, 1.08, 1.25, 1.4], punct: 1.6, usure: 1.12, vmax: 36, desc: 'Flotte sur le sable. Fragile sur les cailloux, et la vitesse de pointe est limitée.' },
   { nom: 'Moyenne', mu: [1, 1, 1, 1, 1, 1], crr: [1, 1, 1, 1, 1, 1], punct: 1, usure: 1, vmax: 99, desc: 'Convient partout.' },
-  { nom: 'Haute', mu: [0.92, 0.97, 0.97, 0.97, 1, 1.02], crr: [1.35, 0.95, 0.96, 0.95, 0.9, 0.88], punct: 0.65, usure: 0.95, vmax: 99, desc: 'Moins de crevaisons sur la roche. S’enfonce dans le sable.' },
+  { nom: 'Haute', mu: [0.88, 1, 1.03, 0.985, 1.03, 1.04], crr: [1.4, 0.86, 0.86, 0.88, 0.76, 0.74], punct: 0.42, usure: 0.8, vmax: 99, desc: 'Roule mieux sur le dur, crève et s’use moins. S’enfonce dans le sable.' },
 ];
 export const ORGANES = [
   { id: 'moteur', nom: 'Moteur', effet: 'perte de puissance' },
@@ -42,7 +42,7 @@ export const ORGANES = [
 
 export function etatInitial(f, setup) {
   return {
-    fuel: f.res, pneu: iPneu(setup.pneuDepart), usure: 0, creve: 0, secours: f.secours, avarie: null,
+    fuel: f.res, pneu: iPneu(setup.pneuDepart), pr: 1, usure: 0, creve: 0, secours: f.secours, avarie: null,
     stock: PNEUS.map((p) => setup.stock[p.id] || 0),
     dmg: { moteur: 0, transmission: 0, suspension: 0, refroid: 0, chassis: 0 }, fatigue: 0,
   };
@@ -74,7 +74,7 @@ export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.5 * e.dmg.suspensi
 export const talent = (f, e) => 0.985 * (1 - 0.08 * e.fatigue * e.fatigue);
 
 /** Part de chaque condition dans l'incertitude du pilote, de 0 à 1. */
-export const conditions = (f, e, c, dens = 0) => ({ base: 1, fatigue: e.fatigue ** 2, nuit: c.nuit * (27 / f.nuit) ** 1.5, pluie: c.hum, voile: (c.voile || 0) * f.brume, poussiere: Math.min(1, dens), pneus: e.usure ** 3, degats: 0.6 * e.dmg.chassis + 0.4 * e.dmg.suspension });
+export const conditions = (f, e, c, dens = 0) => ({ base: 1, fatigue: e.fatigue ** 2, nuit: c.nuit * (27 / f.nuit) ** 1.5, pluie: c.hum, voile: (c.voile || 0) * f.brume, poussiere: Math.min(1, dens) * (1 + Math.max(0, f.brume - 1) * c.nuit), pneus: e.usure ** 3, degats: 0.6 * e.dmg.chassis + 0.4 * e.dmg.suspension });
 /** Incertitude du pilote sur l'adhérence et les dangers. Tout s'additionne. */
 export function incertitude(f, e, c, dens = 0) { const q = conditions(f, e, c, dens); let s = 0; for (const k in q) s += q[k] * ERREURS.parts[k].v; return s; }
 /** Erreur d'une lecture, en nombre d'incertitudes : presque toujours petite, rarement grosse (loi de Student à trois degrés). */
@@ -174,12 +174,12 @@ export function appliquerArret(f, e, op) {
   e.fatigue *= Math.exp(-min / REPOS.constante);
 }
 /** Durée d'un arrêt au bord du chemin. `hasard` rend un nombre de 0 à 1 ; par défaut, durée moyenne. */
-export function dureeIncident(genre, f, { dmg = {}, hasard = () => 0.5 } = {}) {
+export function dureeIncident(genre, f, { dmg = {}, avarie = false, hasard = () => 0.5 } = {}) {
   const I = INCIDENTS[genre], al = VARIATION.min + VARIATION.alea * hasard();
   switch (genre) {
     case 'crevaison': return (I.base * al) / Math.sqrt(f.rep);
     case 'meche': return (I.base * al) / f.rep;
-    case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep) * al; }
+    case 'mecanique': { let t = 0; for (const o of ORGANES) t += Math.max(0, (dmg[o.id] ?? 0) - I.cible); return (I.base + (t * I.parDegat) / f.rep) * al + (avarie ? dureeIncident('avarie', f, { hasard }) : 0); } // une pièce qui a lâché demande son propre travail
     case 'avarie': return (I.base * al) / f.rep ** 0.8;
     case 'erreur': return I.base + I.alea * hasard();
     case 'enlise': return (I.base + I.alea * hasard()) / Math.sqrt(f.rep);
@@ -223,8 +223,8 @@ export const effetTraces = (n, h = 0) => TRACES.ouvreur + (TRACES.suivi - TRACES
 
 /** Mauvais temps : sol détrempé ou visibilité bouchée. C'est ce qui déclenche la consigne « meteo ». */
 export const mauvaisTemps = (c) => Math.max(c.hum, c.voile || 0) >= METEO.mauvais;
-/** Allure réellement tenue dans un secteur, consigne météo comprise. */
-export const allureTenue = (plan, k, c) => Math.max(0, plan.secteurs[k].al - (mauvaisTemps(c) ? plan.regles.meteo : 0));
+/** Allure réellement tenue dans un secteur, consigne météo comprise. al : allure du plan, ou celle que le joueur vient d'ordonner. */
+export const allureTenue = (plan, k, c, al = plan.secteurs[k].al) => Math.max(0, al - (mauvaisTemps(c) ? plan.regles.meteo : 0));
 
 /** Litres nécessaires pour une distance, avec marge de sécurité. */
 export function besoinEssence(route, plan, f, s0, s1) {

@@ -82,7 +82,7 @@ test('conduite : glisse maîtrisée sur sol meuble, sans tête-à-queue, sortie 
       if (Math.abs(Math.atan2(c.vy, Math.max(c.vx, 3))) > 0.5) travers++; // près de 30° : la voiture est perdue
       if (Math.abs(r.K[c.i]) > 0.01 && [0, 1, 3].includes(r.SF[c.i])) { meuble++; if (Math.abs(c.vy / Math.max(c.vx, 3)) > 0.09) glisse++; }
       if (Math.abs(c.d) > r.HW[c.i]) hors++;
-      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.delta * Math.sign(r.KL[c.i]) < 0.009) droites++; if (c.gaz < 0.9 && c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), 1, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
+      if (Math.abs(r.KL[c.i]) > 0.008) { virage++; if (c.delta * Math.sign(r.KL[c.i]) < 0.009) droites++; if (c.gaz < 0.9 && c.vx < 0.65 * M.vLimite(c.f, c.e, c.allure(R), c.e.pr, r.RO[c.i], r.KV[c.i], r.SF[c.i], r.KL[c.i], c.c)) lent++; }
     }
     assert.ok(droites / virage < 0.15, `roues avant non engagées en virage : ${droites / virage}`); assert.ok(allers / R.t < 2.5, `volant nerveux : ${allers / R.t} inversions/s`);
     assert.ok(c.s >= 40e3); assert.ok(travers / n < 0.001, `travers ${travers / n}`); glisses += glisse / meuble / 3; assert.ok(glisse / meuble > 0.15, `trop rigide sur sol meuble : ${glisse / meuble}`); assert.ok(hors / n < 0.005, `hors chemin ${hors / n}`); assert.ok(lent / virage < 0.03, `lenteur ${lent / virage}`);
@@ -191,6 +191,16 @@ test('voiture de travers : elle manœuvre et repart sans être replacée', () =>
 test('côte de sable sans motricité : la voiture finit toujours par passer', () => {
   const r = racingLine(buildRoute(6)), s = { ...SETUP_DEFAUT, vehicule: 'sirocco', moteur: 'fiable', protection: 'blindee', pneuDepart: 'dur' }, f = fiche(s), c = new Car({ id: 1, nom: 'v', f, setup: s, plan: M.planDefaut(r), rand: rng(4) }), R = { route: r, t: 0, heureDepart: 14, cars: [c], emit() {} };
   c.placer(R, 340200, 0); c.navI = c.bivVu = 1e9; c.prochAv = 1e9; c.e.usure = 0.6; while (c.s < 342000 && R.t < 1500) { c.step(R); R.t += DT; } assert.ok(c.s >= 342000, `bloquée à ${c.s}`);
+});
+
+test('pression : la changer arrête la voiture, sauf pendant un autre arrêt, et l’estimation le sait', () => {
+  const plan = M.planDefaut(route), S = route.secteurs, essai = (genre) => { const c = voiture(1, SETUP_DEFAUT, structuredClone(plan)); let n = 0; const R = rouler([c], () => { if (!n && c.s > 1500) { n = 1; c.plan.secteurs[0].pr = 2; if (genre) c.demande = genre; } return c.s > 4000; }, 3000); return { c, arrets: R.evts.filter((e) => /pneus$/.test(e[1])).length }; };
+  const a = essai(null); assert.equal(a.c.e.pr, 2); assert.equal(a.arrets, 1); const b = essai('repos'); assert.equal(b.c.e.pr, 2); assert.equal(b.arrets, 0);
+  const f = fiche(SETUP_DEFAUT), e = (p) => estimer(route, f, SETUP_DEFAUT, p); assert.equal(e(plan).pressions, 0); const p = structuredClone(plan); p.secteurs[1].pr = 2; assert.deepEqual(e(p).reglages, [1, 2]); const q = structuredClone(plan); for (const i of [3, 4, 5]) q.secteurs[i].pr = 2; q.bivouacs[0].arret = q.bivouacs[1].arret = 'oui'; assert.equal(e(q).pressions, 0);
+});
+test('réparer : le bouton ne règle pas une avarie plus vite que la réponse au dilemme, et l’allure donnée à la main suit la consigne météo', () => {
+  const f = fiche(SETUP_DEFAUT); assert.ok(M.dureeIncident('mecanique', f, { avarie: true }) > M.dureeIncident('avarie', f)); const p = M.planDefaut(route); p.regles.meteo = 1; assert.equal(M.allureTenue(p, 0, { hum: 1 }, 4), 3); assert.equal(M.allureTenue(p, 0, { hum: 0 }, 4), 4);
+  const g = fiche({ ...SETUP_DEFAUT, phares: 'laser' }), h = fiche(SETUP_DEFAUT), e = M.etatInitial(f, SETUP_DEFAUT), part = (x, nuit) => M.conditions(x, e, { hum: 0, nuit }, 0.6).poussiere; assert.ok(part(g, 1) > part(h, 1) && part(g, 0) === part(h, 0));
 });
 
 test('noms de lieux : uniques, et sans effet sur le tracé', async () => {

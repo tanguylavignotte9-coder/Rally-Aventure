@@ -21,7 +21,7 @@ const EFFETS = { kw: 'puissance', usure: 'usure du moteur', conso: 'consommation
 /** Effets chiffrés d'une option, prêts à afficher. */
 export function effets(o) {
   const l = []; for (const k in EFFETS) { const p = Math.round(((o[k] ?? 1) - 1) * 1000) / 10; if (p) l.push(`${EFFETS[k]} ${p > 0 ? '+' : '−'}${String(Math.abs(p)).replace('.', ',')} %`); }
-  if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.brume && o.brume !== 1) l.push(`gêne du brouillard ${o.brume > 1 ? '+' : '−'}${Math.round(Math.abs(o.brume - 1) * 100)} %`); if (o.kg) l.push(`+${o.kg} kg`);
+  if (o.nuit) l.push(`environ ${Math.round(o.nuit * 3.6)} km/h la nuit`); if (o.brume && o.brume !== 1) l.push(`gêne du brouillard${o.brume > 1 ? ' et, la nuit, de la poussière' : ''} ${o.brume > 1 ? '+' : '−'}${Math.round(Math.abs(o.brume - 1) * 100)} %`); if (o.kg) l.push(`+${o.kg} kg`);
   return l.join(', ');
 }
 // Chaque option forte a un défaut : aucune n'est bonne sur tous les parcours (vérifié par `npm run meta`).
@@ -43,7 +43,7 @@ export const OPTIONS = {
   phares: { nom: 'Éclairage', choix: [
     opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 28, brume: 1 }),
     opt('large', 'Large faisceau', 45, 'Éclaire bas et large : perce le brouillard, mais porte moins loin.', { nuit: 31, brume: 0.5 }),
-    opt('laser', 'Longue portée', 78, 'Voit très loin par nuit claire. Éblouit dans le brouillard et la poussière.', { nuit: 41, brume: 1.25 }) ] },
+    opt('laser', 'Longue portée', 78, 'Voit très loin par nuit claire. Éblouit dans le brouillard et, la nuit, dans la poussière.', { nuit: 41, brume: 1.25 }) ] },
   pieces: { nom: 'Pièces embarquées', choix: [
     opt('mini', 'Trousse légère', 0, 'Rien en trop, mais les réparations en route s’éternisent.', { rep: 0.85, kg: 0 }),
     opt('kit', 'Kit raid', 20, 'De quoi se dépanner.', { rep: 1, kg: 45 }),

@@ -1,6 +1,6 @@
 // Simulateur de stratégie : parcourt toute la course en une fraction de seconde
 // avec les mêmes formules d'adhérence, d'usure et d'arrêt que la course réelle.
-import { STEP, racingLine } from './route.js';
+import { STEP, racingLine, SECTEURS_PAR_ETAPE } from './route.js';
 import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
@@ -17,15 +17,16 @@ export const CALAGE = 1.02;
 export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0, etat = null, vraieMeteo = false, maintenant = null } = {}) {
   racingLine(route);
   const e = etat ? structuredClone(etat) : M.etatInitial(f, setup);
+  if (!etat) e.pr = plan.secteurs[0].pr;
   const { KL, RO, SF, GR, KV, N } = route, st = 2, ds = st * STEP;
-  const secteurs = [], arrets = [], alertes = [];
-  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
+  const secteurs = [], arrets = [], alertes = [], reglages = [];
+  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, pressions = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
   const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), c = {}, now = maintenant ?? heureDepart;
   // Comme en course : au seuil d'urgence, l'équipage répare au bord du chemin
   const seuil = Math.min(0.985, Math.max(0.6, plan.regles.urgence / 100));
   const secourir = (q) => {
     const o = M.ORGANES.reduce((a, x) => (e.dmg[x.id] > e.dmg[a.id] ? x : a)); if (e.dmg[o.id] < seuil) return 0;
-    const d = M.dureeIncident('mecanique', f, { dmg: e.dmg }) + 25; for (const x of M.ORGANES) e.dmg[x.id] = Math.min(e.dmg[x.id], INCIDENTS.mecanique.cible); e.avarie = null;
+    const d = M.dureeIncident('mecanique', f, { dmg: e.dmg, avarie: !!e.avarie }) + 25; for (const x of M.ORGANES) e.dmg[x.id] = Math.min(e.dmg[x.id], INCIDENTS.mecanique.cible); e.avarie = null;
     pannes++; alertes.push({ type: 'casse', i: q.i, nom: o.nom }); return d;
   };
   for (const q of route.secteurs) {
@@ -37,10 +38,11 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
         const d = M.dureeArret(f, e, op), avant = resume(e);
         M.appliquerArret(f, e, op);
         arrets.push({ b: b.i, nom: b.nom, s: b.s, t, duree: d.total, detail: d, op, avant, apres: resume(e) });
-        t += d.total + 25; v = 0; roues = 0;
+        t += d.total + 25; v = 0; roues = 0; e.pr = plan.secteurs[q.i].pr;
       }
     }
-    const { pr } = plan.secteurs[q.i]; let al = plan.secteurs[q.i].al, A;
+    const { pr } = plan.secteurs[q.i]; if (pr !== e.pr) { e.pr = pr; t += M.dureeIncident('pression', f) + 40; v = 0; pressions++; reglages.push(q.i); } // hors bivouac, changer la pression demande un arrêt
+    let al = plan.secteurs[q.i].al, A;
     const a = Math.floor(Math.max(q.s0, s0) / ds), z = Math.min(Math.floor(q.s1 / ds), Math.floor((N - 1) / st)), n = z - a, tDeb = t, avant = resume(e);
     let vmoy = 0, pc = 0, av = 0, uMax = 0, ps = 0, risque = 0, humide = 0, voile = 0;
     const blocs = 4; // la météo est actualisée quatre fois par secteur
@@ -91,7 +93,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
   }
   // Dispersion : chaque incident est rare et indépendant, leurs variances s'ajoutent ; s'y ajoutent la météo mal connue et la part de chance
   const F = FOURCHETTE, ecart = Math.sqrt(sorties * F.sortie ** 2 + crevaisons * F.crevaison ** 2 + erreurs * F.erreur ** 2 + avaries * F.avarie ** 2 + ((t - t0) * (F.chance + F.meteo * doute)) ** 2);
-  return { total: t, min: t - F.bas * ecart, max: t + F.haut * ecart, secteurs, arrets, crevaisons, sorties, erreurs, pannes, avaries, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
+  return { total: t, min: t - F.bas * ecart, max: t + F.haut * ecart, secteurs, arrets, crevaisons, sorties, erreurs, pannes, avaries, pressions, reglages, alertes, fin: resume(e), tempsArret: arrets.reduce((x, y) => x + y.duree, 0) };
 }
 
 const _m = {};
@@ -100,7 +102,8 @@ const resume = (e) => ({ fuel: e.fuel, usure: e.usure, pneu: e.pneu, fatigue: e.
 /** Propose un plan complet pour un style donné : 'prudent' | 'equilibre' | 'attaque'. */
 export function planConseille(route, f, setup, style, opts = {}) {
   const base = { prudent: 1, equilibre: 2, attaque: 3 }[style] ?? 2, plan = M.planDefaut(route, base);
-  route.secteurs.forEach((q, i) => { plan.secteurs[i].pr = q.surf[0] > 0.45 ? 0 : q.surf[2] > 0.45 || q.surf[5] > 0.6 ? 2 : 1; });
+  // Une pression par étape : la changer ailleurs qu'au bivouac arrête la voiture
+  for (let k = 0; k < route.secteurs.length; k += SECTEURS_PAR_ETAPE) { const L = route.secteurs.slice(k, k + SECTEURS_PAR_ETAPE), p = (i) => L.reduce((a, q) => a + q.surf[i] / L.length, 0), pr = p(0) > 0.3 ? 0 : p(0) < 0.08 && p(2) + p(4) + p(5) > 0.45 ? 2 : 1; L.forEach((q) => (plan.secteurs[q.i].pr = pr)); }
   Object.assign(plan.regles, style === 'attaque' ? { pneus: 75, pari: 'sec' } : style === 'prudent' ? { pneus: 50, reparer: 30, repos: 45, meteo: 1 } : {});
   // Premier passage à allure constante, pour savoir dans quel état et par quel temps on abordera chaque secteur
   const [bas, haut] = PRUDENCE[style] ?? PRUDENCE.equilibre, n = route.secteurs.length;

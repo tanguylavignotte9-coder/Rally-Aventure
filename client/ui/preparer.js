@@ -142,7 +142,7 @@ export function vuePreparer(el, app) {
     return h('article.panneau.secteur' + (passe ? '.passe' : '') + (ici ? '.ici' : '') + (vise ? '.vise' : ''), {},
       h('div', {}, h('h3', {}, `${q.i + 1}. ${q.nom}`), h('p.petit', {}, difficulte(q.difficulte), ` ${q.terrain.map((t) => t.nom.toLowerCase()).join(', ')}`)), melangeSurfaces(q),
       traits(route(), q), h('p.petit.ciel', { bulle: `Prévision ${mot('confiance', m.confiance)}` }, iconeMeteo(m.T, m.nuit, 18), ` ${phrase(m)}, ${mot('temperature', m.temp)}${m.nuit ? ', de nuit' : ''}`), h('ul.petit', {}, avis(q, m).map((c) => h('li', {}, c))),
-      h('div.reglages', {}, h('div', { 'data-q': q.i }, passe ? h('span.muet', {}, 'Déjà parcouru') : ''), h('div.rang', {}, boutonsAllure(p.al, (k) => { p.al = k; change(); }, passe), sel(p.pr, M.PRESSIONS.map((x, k) => [k, `Pression ${x.nom.toLowerCase()}`]), (v) => (p.pr = +v), passe, `Pression, secteur ${q.i + 1}`)),
+      h('div.reglages', {}, h('div', { 'data-q': q.i }, passe ? h('span.muet', {}, 'Déjà parcouru') : ''), h('div.rang', {}, boutonsAllure(p.al, (k) => { p.al = k; change(); }, passe), sel(p.pr, M.PRESSIONS.map((x, k) => [k, `Pression ${x.nom.toLowerCase()}`]), (v) => (p.pr = +v), passe, `Pression, secteur ${q.i + 1}`)), h('p.petit.muet', { 'data-pr': q.i }),
         h('button.discret.petit', { type: 'button', onclick: () => app.voirSecteur(q.i) }, 'Carte et roadbook')));
   }
   function carteBivouac(b, ici) {
@@ -155,6 +155,7 @@ export function vuePreparer(el, app) {
   function majTemps() {
     if (!est) return; const hd = app.heureDepart();
     for (const x of zEtape.querySelectorAll('[data-q]')) { const q = est.secteurs.find((y) => y.i === +x.dataset.q); if (q) x.replaceChildren(h('b', {}, `Vers ${vers(app.passage(q.i))}`), `, rythme ${mot('rythme', q.vmoy / moyenne() - 1)}${q.al < plan.secteurs[q.i].al ? ' (allure baissée par la consigne météo)' : ''}, `, h(`span.risque.r${q.risque}`, {}, `risque ${RISQUES[q.risque].nom}`)); }
+    for (const x of zEtape.querySelectorAll('[data-pr]')) x.textContent = est.reglages.includes(+x.dataset.pr) ? `Nouvelle pression : arrêt de ${minutes(M.dureeIncident('pression', C.fiche(setup)))} au bord du chemin.` : '';
     for (const x of zEtape.querySelectorAll('[data-b]')) { const b = route().bivouacs[+x.dataset.b]; if (enCourse() && b.secteur <= secteurActuel()) continue; const a = est.arrets.find((q) => q.b === b.i); x.textContent = a ? `Vers ${vers(hd + a.t / 3600)}, arrêt d’environ ${minutes(Math.max(60, Math.round(a.duree / 300) * 300 || 60))} : ${detailArret(a)}` : 'Pas d’arrêt prévu'; }
   }
   const moyenne = () => { const S = est.secteurs; return S.reduce((t, q) => t + q.vmoy, 0) / S.length; };
