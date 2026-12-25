@@ -290,6 +290,14 @@ test('alertes : seuls les services des navigateurs sont contactés', async () =>
   const { abonner, CLE_PUBLIQUE } = await import('../server/alertes.js'), a = (endpoint) => abonner('Ana', { endpoint, keys: { p256dh: 'abc', auth: 'def' } }); assert.ok(CLE_PUBLIQUE.length > 60);
   for (const u of ['http://fcm.googleapis.com/x', 'https://localhost/x', 'https://192.168.1.1/x', 'https://fcm.googleapis.com.exemple.fr/x', 'https://fcm.googleapis.com:8443/x', 'x', null]) assert.ok(a(u), String(u)); assert.equal(a('https://fcm.googleapis.com/fcm/send/x'), null); assert.equal(a('https://web.push.apple.com/x'), null);
 });
+test('rivaux : ils réagissent au classement sans toucher aux joueurs, et un bivouac occupé fait attendre', async () => {
+  const { animer } = await import('../shared/bots.js'), X = await import('../shared/regles.js'), r = new Race({ seed: 5, longueurKm: 300 }); r.inscrire('Ana', { setup: SETUP_DEFAUT }); r.lancer(12); r.t = 7200;
+  r.cars.forEach((c, i) => { c.etat = 'course'; c.s = 60000 - i * 1200; c.chrono = Array.from({ length: 61 }, (_, k) => k * 60).slice(0, Math.floor(c.s / 1000) + 1); c.tDepart = 0; }); const ana = r.cars.find((c) => c.joueur), avant = JSON.stringify(ana.plan);
+  for (let k = 0; k < 30; k++) { r.tAnime = 0; animer(r); r.t += 1800; } assert.equal(ana.ordre, null); assert.equal(JSON.stringify(ana.plan), avant); const dits = r.cars.flatMap((c) => c.journal.filter((j) => j.type === 'rival')); assert.ok(dits.length > 3); assert.ok(!ana.journal.some((j) => j.type === 'rival'));
+  for (const c of r.cars) if (c.ordre) assert.ok(Math.abs(c.ordre.al - c.plan.secteurs[c.secteur(r)].al) <= 1);
+  const b = r.route.bivouacs[0], [p, q] = r.cars; assert.equal(q.attenteBivouac(r, b), 0); for (let n = 0; n < X.SERVICE.postes; n++) Object.assign(r.cars[2 + n], { etat: 'arret', op: { genre: 'bivouac', b: b.i, finService: r.t + 500 } }); assert.equal(Math.round(p.attenteBivouac(r, b)), 500);
+  const f = fiche(SETUP_DEFAUT), e = M.etatInitial(f, SETUP_DEFAUT), op = { litres: 0, pneu: 1, repos: 0, cible: {} }, d = M.dureeArret(f, e, op, 500); assert.equal(d.total - M.dureeArret(f, e, op).total, 500); assert.equal(M.dureeArret(f, e, { ...op, repos: 60 }, 500).total, M.dureeArret(f, e, { ...op, repos: 60 }).total);
+});
 test('avaries : aucun des choix n’est toujours le meilleur, et ouvrir la piste coûte des erreurs', () => {
   const f = fiche(SETUP_DEFAUT), x = rng(5), somme = {};
   for (let n = 0; n < 9000; n++) { const a = M.tirerAvarie(0, x); for (const km of [25, 80, 150]) { const h = km / 65, cout = (doux) => { const p = a.pente * (doux ? AVARIES.menage : 1), d = 0.1 + p * h; return (doux ? h * 160 : 0) + (d < 0.9 ? 420 + d * 2150 : 300 + 0.45 * 3750 + 500); }, s = (somme[`${a.avis}-${km}`] ??= [0, 0, 0]); s[0] += M.dureeIncident('avarie', f) + 45; s[1] += cout(true); s[2] += cout(false); } }

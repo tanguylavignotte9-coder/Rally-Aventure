@@ -2,7 +2,7 @@
 import { buildRoute, racingLine, empreinte, LIGNE_DEPART } from '../shared/route.js';
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
-import { equipeBot, NOMS_BOTS, COULEURS } from '../shared/bots.js';
+import { equipeBot, animer, NOMS_BOTS, COULEURS } from '../shared/bots.js';
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
@@ -65,7 +65,7 @@ export class Race {
     const T = temps(meteo(this.route, c.s, this.heureActuelle)); if (T.gene && T.id !== this.ciel) { this.evt(null, `Météo : ${T.nom.toLowerCase()} sur la tête de course, km ${Math.round(c.s / 1000)}`, 'meteo'); this.tMeteo = this.t + 1800; } this.ciel = T.id;
   }
   surveiller() {
-    const C = this.cars; this.annoncerMeteo();
+    const C = this.cars; this.annoncerMeteo(); animer(this);
     for (let a = 0; a < C.length; a++) for (let b = a + 1; b < C.length; b++) {
       const A = C[a], B = C[b], d = A.s - B.s; if (Math.abs(d) < 7 || A.etat === 'attente' || B.etat === 'attente') continue;
       const key = a * 64 + b, s = Math.sign(d), p = this.ordre.get(key); this.ordre.set(key, s);
@@ -119,7 +119,7 @@ export class Race {
   }
   detail(joueur) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;
-    return { t: 'moi', id: c.id, e: { ...c.e, avarie: c.e.avarie && { k: c.e.avarie.k, avis: c.e.avarie.avis } }, dilemmes: c.dilemmes, effet: c.effet, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };
+    return { t: 'moi', id: c.id, e: { ...c.e, avarie: c.e.avarie && { k: c.e.avarie.k, avis: c.e.avarie.avis } }, dilemmes: c.dilemmes, effet: c.effet, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, attente: c.op.attente ? c.op.debut + c.op.attente : 0, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };
   }
   ordreJoueur(joueur, o) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c || c.etat === 'fini') return 'Aucune voiture en course.';

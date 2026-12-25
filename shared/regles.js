@@ -36,7 +36,8 @@ export const INCIDENTS = {
 export const VARIATION = { min: 0.85, alea: 0.3 }; // une réparation dure de 85 à 115 % du temps prévu
 
 /** Service au bivouac, en secondes. */
-export const SERVICE = { base: 240, avarie: 420, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
+/** postes : voitures servies en même temps à un bivouac ; attente : s d'attente moyenne, mesurée en course, que compte l'estimation. */
+export const SERVICE = { postes: 1, attente: 270, base: 240, avarie: 420, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
 /** Repos : min pour que la fatigue soit divisée par e, et durées choisies par la consigne automatique. */
 export const REPOS = { constante: 45, court: 15, normal: 35, long: 50 };
 
@@ -83,8 +84,14 @@ export const SITUATIONS = {
 };
 /** Résumé au retour : absence : s de course sans regarder avant d'en proposer un ; lignes : événements montrés au plus. */
 export const RETOUR = { absence: 900, lignes: 40 };
-/** Ordre préparé pour un bivouac disputé : ce que fait l'équipage selon les rivaux qu'il y trouve, sans attendre de réponse. */
-export const RIVAL = { plan: 'Ne pas s’en occuper', contre: 'S’il s’arrête, passer', imiter: 'Faire comme lui' };
+/** Ordre préparé pour un bivouac : ce que fait l'équipage selon ce qu'il y trouve, sans attendre de réponse. */
+export const RIVAL = { plan: 'Suivre le plan', contre: 'Passer si un rival s’arrête', imiter: 'Faire comme le rival', file: 'Passer s’il faut attendre' };
+/**
+ * Caractère des équipes de l'ordinateur. pas : s entre deux réflexions ; tenue : s pendant lesquelles une humeur dure au moins ;
+ * chasse, menace : s d'écart qui les font réagir ; calme : s d'avance et de retard qui les font lever le pied ; finale : part du parcours où l'on tente tout ;
+ * frais : fatigue et dégâts au-delà desquels on n'attaque plus ; file : s d'attente au bivouac qui font passer son chemin ; ciel : risque de mauvais temps qui change le plan.
+ */
+export const BOTS = { pas: 300, tenue: 3600, chasse: 240, menace: 180, calme: 900, finale: 0.75, frais: [0.6, 0.5], file: 240, ciel: 0.55 };
 /** Consignes appliquées quand le joueur ne répond pas. */
 export const CONSIGNES = {
   avarie: { equipage: 'Laisser l’équipage juger', reparer: 'Réparer tout de suite', menager: 'Rouler doucement', risquer: 'Garder le rythme' },

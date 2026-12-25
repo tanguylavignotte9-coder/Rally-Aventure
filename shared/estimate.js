@@ -4,7 +4,7 @@ import { STEP, racingLine, SECTEURS_PAR_ETAPE, creux, dangerEn, eauGue, vGue } f
 import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { clamp } from './rng.js';
-import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES, TERRAIN } from './regles.js';
+import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES, TERRAIN, SERVICE } from './regles.js';
 
 const G = M.G;
 /** Part des virages risqués où une erreur trop optimiste finit vraiment dehors (constatée en course). */
@@ -35,7 +35,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
     if (b && b.s > s0) {
       const op = M.decisionBivouac(route, plan, f, e, b.i, humiditePrevue(route, b, heureDepart + t / 3600, vraieMeteo ? (x, h) => meteo(route, x, h, _m).humide : (x, h) => prevision(route, x, h, now).humide));
       if (op) {
-        const d = M.dureeArret(f, e, op), avant = resume(e);
+        const d = M.dureeArret(f, e, op, SERVICE.attente), avant = resume(e);
         M.appliquerArret(f, e, op);
         arrets.push({ b: b.i, nom: b.nom, s: b.s, t, duree: d.total, detail: d, op, avant, apres: resume(e) });
         t += d.total + 25; v = 0; roues = 0; e.pr = plan.secteurs[q.i].pr;

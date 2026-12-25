@@ -152,7 +152,7 @@ export function vuePreparer(el, app) {
       h('div.rang', {}, sel(p.arret, [['auto', 'Arrêt : auto'], ['oui', 'Arrêt : oui'], ['non', 'Ne pas s’arrêter']], (v) => (p.arret = v), off, 'Arrêt'), sel(p.plein, [['auto', 'Essence : auto'], [50, 'Essence à 50 %'], [75, 'Essence à 75 %'], [100, 'Plein']], (v) => (p.plein = v === 'auto' ? v : +v), o, 'Essence'),
         sel(p.pneu, [['auto', 'Pneus : auto'], ['garder', 'Garder les pneus'], ...C.PNEUS.map((x) => [x.id, `Pneus ${x.nom}`])], (v) => (p.pneu = v), o, 'Pneus'), sel(p.reparer, [['auto', 'Réparer : auto'], ['non', 'Ne pas réparer'], ['rapide', 'Réparation rapide'], ['complet', 'Réparation complète']], (v) => (p.reparer = v), o, 'Réparations'),
         sel(p.repos, [['auto', 'Repos : auto'], [0, 'Sans repos'], [20, 'Repos 20 min'], [40, 'Repos 40 min'], [60, 'Repos 1 h'], [90, 'Repos 1 h 30'], [120, 'Repos 2 h']], (v) => (p.repos = v === 'auto' ? v : +v), o, 'Repos')),
-      h('label.rang.petit', { style: 'margin-top:10px' }, 'Si un rival proche y est', sel(p.rival, Object.entries(RIVAL), (v) => (p.rival = v), off, 'Ordre préparé si un rival est proche')));
+      h('label.rang.petit', { style: 'margin-top:10px' }, 'Ordre préparé', sel(p.rival, Object.entries(RIVAL), (v) => (p.rival = v), off, 'Ordre préparé pour ce bivouac')));
   }
   function majTemps() {
     if (!est) return; const hd = app.heureDepart();

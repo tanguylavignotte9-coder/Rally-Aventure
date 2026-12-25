@@ -166,15 +166,16 @@ export function risqueCrevaison(e, al, pr, si, ro, v) {
 }
 
 // ---- Arrêts ----
-/** Durées en secondes. Le mécano travaille pendant que l'équipage dort : on compte le plus long des deux. */
-export function dureeArret(f, e, op) {
+/** Durées en secondes. Le mécano travaille pendant que l'équipage dort : on compte le plus long des deux. Attendre son tour laisse aussi dormir. */
+export function dureeArret(f, e, op, attente = 0) {
   const essence = op.litres > 0 ? SERVICE.essence + op.litres / SERVICE.litresParSeconde : 0;
   const pneus = op.pneu >= 0 ? SERVICE.pneus : 0;
   let rep = 0;
   for (const o of ORGANES) rep += Math.max(0, e.dmg[o.id] - (op.cible?.[o.id] ?? 1));
   const reparation = rep * SERVICE.parDegat + (op.avarie ? SERVICE.avarie : 0);
   const repos = (op.repos || 0) * 60;
-  return { essence, pneus, reparation, repos, total: SERVICE.base + essence + Math.max(pneus + reparation, repos) };
+  const service = SERVICE.base + essence + pneus + reparation; // temps pendant lequel une place est occupée ; on dort ensuite un peu plus loin
+  return { essence, pneus, reparation, repos, attente, service, total: SERVICE.base + essence + Math.max(attente + pneus + reparation, repos) };
 }
 export function appliquerArret(f, e, op) {
   if (op.litres > 0) e.fuel = Math.min(f.res, e.fuel + op.litres);

@@ -5,7 +5,7 @@ import { clamp, noise1 } from './rng.js';
 import { meteo, temps, humiditePrevue } from './weather.js';
 import * as M from './model.js';
 import { parDefaut, repondreBot, rivauxProches, guetter, ordrePrepare, nomChoix, SUJETS } from './dilemmes.js';
-import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS, DILEMMES, TERRAIN } from './regles.js';
+import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS, DILEMMES, TERRAIN, SERVICE, BOTS } from './regles.js';
 
 const G = M.G, NP = 64, DT = COURSE.pas;
 const VOIES = [2, -2, 0.95, -0.95, 0.5, -0.5]; // ±2 : la trajectoire idéale décalée d'une largeur de voiture ; les autres : fraction de la largeur du chemin
@@ -119,8 +119,8 @@ export class Car {
     if (this.devant && this.tPouss > DILEMMES.poussiere.duree && R.t > this.finPouss && !this.dilemme('poussiere')) { this.finPouss = R.t + DILEMMES.poussiere.silence; this.demander(R, { genre: 'poussiere', autre: this.devant.id }); }
     // Un bivouac approche, et des concurrents sont dans le même groupe
     const b = route.bivouacs[this.bivDit + 1];
-    if (b && b.s - this.s < DILEMMES.annonce) { this.bivDit = b.i; const rivaux = rivauxProches(R, this, b); if (rivaux.length && b.s > this.s + 2000) this.demander(R, { genre: 'bivouac', b: b.i, rivaux }); }
-    const q = this.dilemme('bivouac'); if (q) { if (q.b <= this.bivVu) this.retirer('bivouac'); else if (Math.floor(R.t) % 10 === 0) q.rivaux = rivauxProches(R, this, route.bivouacs[q.b]); }
+    if (b && b.s - this.s < DILEMMES.annonce) { this.bivDit = b.i; const rivaux = rivauxProches(R, this, b); if (rivaux.length && b.s > this.s + 2000) this.demander(R, { genre: 'bivouac', b: b.i, rivaux, attente: this.attenteBivouac(R, b) }); }
+    const q = this.dilemme('bivouac'); if (q) { if (q.b <= this.bivVu) this.retirer('bivouac'); else if (Math.floor(R.t) % 10 === 0) { q.rivaux = rivauxProches(R, this, route.bivouacs[q.b]); q.attente = this.attenteBivouac(R, route.bivouacs[q.b]); } }
     this.c.pas = (this.dilemme('crue')?.choix ?? this.plan.regles.crue) !== 'foncer'; this.lents(R, dt);
     for (const d of this.dilemmes) if (!d.choix && (R.t > (d.fin ?? Infinity) || this.s > (d.limite ?? Infinity))) this.trancher(R, d.genre, this.joueur ? parDefaut(d, this.plan.regles, e.avarie) : repondreBot(d, this, route), true);
   }
@@ -150,12 +150,13 @@ export class Car {
       if (b) {
         this.bivVu = b.i;
         const D = this.dilemme('bivouac'), suite = route.bivouacs[b.i + 1]?.s ?? route.total, juste = e.fuel < M.besoinEssence(route, this.plan, this.f, this.s, suite) * 1.1;
-        let q = D?.choix, pret = ordrePrepare(this.plan.bivouacs[b.i].rival, q ? [] : rivauxProches(R, this, b), juste); if (!q && pret !== 'plan') { q = pret; this.noter(R, `ordre préparé, un rival est là : ${nomChoix('bivouac', q)}`, 'decision', true); }
+        let q = D?.choix; const attente = this.attenteBivouac(R, b), pret = ordrePrepare(this.plan.bivouacs[b.i].rival, q ? [] : rivauxProches(R, this, b), juste, attente); if (!q && pret !== 'plan') { q = pret; this.noter(R, `ordre préparé pour ce bivouac : ${nomChoix('bivouac', q)}`, 'decision', true); }
+        if (!this.joueur && !q && attente > BOTS.file && !juste && !e.avarie && e.usure < 0.6 && e.fatigue < 0.6) q = 'passer';
         // Un choix du joueur change ce seul bivouac, le temps de cette décision
         const P = this.plan, r = P.regles, ici = (x, regles = r) => ({ ...P, bivouacs: P.bivouacs.map((y, i) => (i === b.i ? { ...y, ...x } : y)), regles }), dort = this.malade && this.dilemme('malade')?.choix === 'repos';
         const plan = dort && q !== 'passer' ? ici({ arret: 'oui', repos: Math.max(DILEMMES.malade.repos, +P.bivouacs[b.i].repos || 0) }) : q === 'arreter' ? ici({ arret: 'oui' }, { ...r, pneus: r.pneus * 0.55, reparer: r.reparer * 0.5, repos: r.repos * 0.6 }) : P;
         const op = q === 'passer' ? null : M.decisionBivouac(route, plan, this.f, e, b.i, humiditePrevue(route, b, R.heureDepart + R.t / 3600));
-        if (op) this.dernierBiv = b.i; if (op) this.stop = { s: b.s - 110 + (this.id % 14) * 16, aire: true, genre: 'bivouac', op, nom: b.nom };
+        if (op) this.dernierBiv = b.i; if (op) this.stop = { s: b.s - 110 + (this.id % 14) * 16, aire: true, genre: 'bivouac', op, nom: b.nom, b: b.i };
       }
     }
     if (!this.stop) {
@@ -177,6 +178,9 @@ export class Car {
     }
   }
 
+  /** Secondes à attendre à ce bivouac avant qu'un poste d'assistance se libère, si on y arrivait maintenant. */
+  attenteBivouac(R, b) { const L = R.cars.filter((o) => o !== this && o.etat === 'arret' && o.op.genre === 'bivouac' && o.op.b === b.i && o.op.finService > R.t).map((o) => o.op.finService - R.t).sort((x, y) => x - y); return L.length < SERVICE.postes ? 0 : L[L.length - SERVICE.postes]; }
+
   /** Pression demandée par le plan. On regarde un peu devant : au changement de secteur, elle doit déjà être bonne. */
   pressionVoulue(R) { const S = R.route.secteurs; return this.plan.secteurs[Math.min(S.length - 1, Math.floor((this.s + 400) / S[0].s1))].pr; }
 
@@ -193,9 +197,9 @@ export class Car {
     const st = this.stop, e = this.e, f = this.f;
     let dur = st.genre === 'bivouac' ? 0 : M.dureeIncident(st.genre, f, { dmg: e.dmg, avarie: !!e.avarie, hasard: this.rand }), txt = '';
     if (st.genre === 'bivouac') {
-      const det = M.dureeArret(f, e, st.op); dur = det.total;
+      const det = M.dureeArret(f, e, st.op, this.attenteBivouac(R, { i: st.b })); dur = det.total; st.attente = det.attente; st.finService = R.t + det.attente + det.service;
       const l = []; if (st.op.litres > 0) l.push('essence'); if (st.op.pneu >= 0) l.push('pneus'); if (det.reparation) l.push('réparations'); if (st.op.repos) l.push(`repos ${st.op.repos} min`);
-      txt = `s’arrête au bivouac ${st.nom} (${l.join(', ') || 'contrôle'})`;
+      txt = `s’arrête au bivouac ${st.nom} (${l.join(', ') || 'contrôle'})${det.attente > 60 ? `, ${Math.round(det.attente / 60)} min d’attente` : ''}`;
     } else if (st.genre === 'crevaison') txt = 'change une roue au bord du chemin';
     else if (st.genre === 'meche') txt = 'répare un pneu à la mèche, plus de roue de secours';
     else if (st.genre === 'mecanique') txt = 'répare la mécanique au bord du chemin';

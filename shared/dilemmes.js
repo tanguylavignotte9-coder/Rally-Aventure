@@ -1,14 +1,15 @@
 // Dilemmes : les moments où l'équipage demande au stratège de trancher. Aucune réponse n'est bonne à coup sûr.
 // Sans réponse à temps, la consigne du plan décide (`parDefaut`). L'effet de chaque choix est appliqué par la voiture (`shared/car.js`).
 import * as M from './model.js';
-import { AVIS, AVARIES, DILEMMES, CONSIGNES, INCIDENTS, REGLES_DEFAUT, RIVAL } from './regles.js';
+import { AVIS, AVARIES, DILEMMES, CONSIGNES, INCIDENTS, REGLES_DEFAUT, BOTS } from './regles.js';
 import { prevision, tempsPrevu } from './weather.js';
 
 const minutes = (s) => { const m = s / 60, p = m < 12 ? 2 : m < 40 ? 5 : 10; return `${Math.max(1, Math.round((m * 0.75) / p) * p || 1)} à ${Math.round((m * 1.35) / p) * p} min`; };
 /** Ce que l'équipage fait seul face à une avarie, selon la consigne et son propre avis. */
 export const parDefaut = (d, regles, avarie) => (d.genre === 'avarie' ? (regles.avarie === 'equipage' ? ['risquer', 'menager', 'reparer'][avarie?.avis ?? 1] : regles.avarie) : d.genre === 'bivouac' ? 'plan' : regles[d.genre] ?? REGLES_DEFAUT[d.genre]);
 /** Ordre préparé pour un bivouac : 'plan', 'passer' ou 'arreter', d'après ce que font les rivaux. juste : pas assez d'essence pour passer. */
-export function ordrePrepare(ordre, rivaux, juste) {
+export function ordrePrepare(ordre, rivaux, juste, attente = 0) {
+  if (ordre === 'file') return attente > 60 && !juste ? 'passer' : 'plan';
   const la = rivaux.some((r) => r.la), passe = rivaux.some((r) => r.passe || (r.devant && !r.la)); if (ordre === 'contre') return la && !juste ? 'passer' : 'plan';
   return ordre === 'imiter' ? (la ? 'arreter' : passe && !juste ? 'passer' : 'plan') : 'plan';
 }
@@ -87,12 +88,13 @@ export function exposer(d, { route, f, e, s, plan, nom = () => 'un concurrent' }
   };
   const b = route.bivouacs[d.b], suite = route.bivouacs[d.b + 1], op = M.decisionBivouac(route, plan, f, e, d.b), dist = Math.round(((suite?.s ?? route.total) - b.s) / 1000), juste = e.fuel < M.besoinEssence(route, plan, f, s, suite?.s ?? route.total) * 1.1;
   const vus = d.rivaux.map((r) => `${nom(r.id)} ${r.la ? 'est à l’arrêt là-bas' : r.passe ? 'ne s’est pas arrêté' : r.devant ? 'roule juste devant' : 'suit de près'}`);
+  const file = d.attente > 60 ? `L’assistance est occupée : en arrivant maintenant, tu attendrais environ ${Math.round(d.attente / 60)} min.` : 'L’assistance est libre en ce moment.';
   return {
-    titre: `Bivouac ${b.nom}`, situation: `${vus.join(', ')}. Après ce bivouac, ${suite ? 'le suivant' : 'l’arrivée'} est à ${dist} km. ${juste ? 'Le carburant à bord ne suffira sans doute pas pour y aller.' : 'Le carburant à bord devrait suffire pour y aller.'}`,
+    titre: `Bivouac ${b.nom}`, situation: `${vus.join(', ')}. ${file} Après ce bivouac, ${suite ? 'le suivant' : 'l’arrivée'} est à ${dist} km. ${juste ? 'Le carburant à bord ne suffira sans doute pas pour y aller.' : 'Le carburant à bord devrait suffire pour y aller.'}`,
     options: [
       { id: 'plan', nom: 'Suivre le plan', pour: op ? 'L’équipage prévoit de s’arrêter, avec ce que demande le plan.' : 'L’équipage prévoit de passer sans s’arrêter.', contre: 'Le plan ne tient pas compte des rivaux.' },
       { id: 'passer', nom: 'Passer sans s’arrêter', pour: 'Des places gagnées sur la piste, devant la poussière des autres.', contre: juste ? 'La panne sèche guette, et tout ce qui est usé le restera.' : 'Pneus, fatigue et casse s’accumulent jusqu’au prochain arrêt.' },
-      { id: 'arreter', nom: 'S’arrêter et tout remettre en état', pour: 'Une voiture et un équipage plus frais pour la suite.', contre: 'Un arrêt plus long, et le risque de repartir dans la poussière.' },
+      { id: 'arreter', nom: 'S’arrêter et tout remettre en état', pour: 'Une voiture et un équipage plus frais pour la suite.', contre: 'Un arrêt plus long, une place occupée quand les autres arrivent, et le risque de repartir dans la poussière.' },
     ],
   };
 }
@@ -110,5 +112,6 @@ export function repondreBot(d, c, route) {
   if (d.genre === 'crue') return r < 0.1 + 0.5 * a ? 'foncer' : r < 0.85 ? 'pas' : 'attendre';
   if (d.genre === 'ciel') return r < 0.15 + 0.4 * a ? 'forcer' : r > 0.75 + 0.2 * a ? 'lever' : 'plan';
   if (d.genre === 'malade') return c.e.fatigue > 0.45 ? 'repos' : r < 0.3 + 0.5 * a ? 'continuer' : r < 0.85 ? 'menager' : 'repos';
+  if (d.attente > BOTS.file && c.e.usure < 0.6 && c.e.fatigue < 0.6) return 'passer';
   return c.e.usure < 0.55 && c.e.fatigue < 0.5 && r < 0.35 * a ? 'passer' : r > 0.93 ? 'arreter' : 'plan';
 }
