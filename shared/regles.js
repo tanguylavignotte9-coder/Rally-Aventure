@@ -37,7 +37,7 @@ export const VARIATION = { min: 0.85, alea: 0.3 }; // une réparation dure de 85
 
 /** Service au bivouac, en secondes. */
 /** postes : voitures servies en même temps à un bivouac ; attente : s d'attente moyenne, mesurée en course, que compte l'estimation. */
-export const SERVICE = { postes: 1, attente: 270, base: 240, avarie: 420, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
+export const SERVICE = { postes: 3, attente: 260, base: 240, avarie: 420, essence: 40, litresParSeconde: 1.1, pneus: 260, parDegat: 2150 };
 /** Repos : min pour que la fatigue soit divisée par e, et durées choisies par la consigne automatique. */
 export const REPOS = { constante: 45, court: 15, normal: 35, long: 50 };
 
@@ -164,5 +164,7 @@ export const PRUDENCE = { prudent: [0.0364, 0.091], equilibre: [0.0455, 0.109], 
  */
 export const FOURCHETTE = { sortie: 240, crevaison: 420, erreur: 200, avarie: 700, chance: 0.02, meteo: 0.12, bas: 1, haut: 1.4 };
 
+/** Dégâts visibles de tous : seuils de fumée (moteur ou refroidissement) et de tôle abîmée (châssis). */
+export const VISIBLE = { fumee: [0.4, 0.6, 0.8], tole: [0.12, 0.35, 0.6] };
 /** Coût d'une sortie dans le talus : dégâts, et roue abîmée. Croît avec la vitesse du choc. */
 export const TALUS = { degats: 0.009, exposant: 1.6, crevaison: 7, temps: 25, choc: 5 }; // crevaison : m/s de choc qui percent un pneu à peu près deux fois sur trois ; temps (s) et choc (m/s) : moyennes constatées, pour l'estimation

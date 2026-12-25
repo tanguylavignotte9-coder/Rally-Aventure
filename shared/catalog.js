@@ -40,7 +40,7 @@ export const OPTIONS = {
     opt('blindee', 'Renforcées', 35, 'Encaisse les chocs et les pierres. Lourd.', { kg: 145, robust: 1.42 }) ] },
   reservoir: { nom: 'Réservoir', choix: [
     opt('court', 'Standard', 0, 'Capacité d’origine.', { res: 1, kg: 0 }),
-    opt('long', 'Longue distance', 20, 'Permet de sauter un bivouac, au prix d’une voiture alourdie quand il est plein.', { res: 1.5, kg: 45 }) ] },
+    opt('long', 'Longue distance', 32, 'Permet de sauter un bivouac, au prix d’une voiture alourdie quand il est plein.', { res: 1.5, kg: 60 }) ] },
   phares: { nom: 'Éclairage', choix: [
     opt('serie', 'De base', 0, 'Il faudra lever le pied la nuit.', { nuit: 28, brume: 1 }),
     opt('large', 'Large faisceau', 45, 'Éclaire bas et large : perce le brouillard, mais porte moins loin.', { nuit: 31, brume: 0.5 }),

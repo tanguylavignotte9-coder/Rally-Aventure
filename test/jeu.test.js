@@ -298,6 +298,13 @@ test('rivaux : ils réagissent au classement sans toucher aux joueurs, et un biv
   const b = r.route.bivouacs[0], [p, q] = r.cars; assert.equal(q.attenteBivouac(r, b), 0); for (let n = 0; n < X.SERVICE.postes; n++) Object.assign(r.cars[2 + n], { etat: 'arret', op: { genre: 'bivouac', b: b.i, finService: r.t + 500 } }); assert.equal(Math.round(p.attenteBivouac(r, b)), 500);
   const f = fiche(SETUP_DEFAUT), e = M.etatInitial(f, SETUP_DEFAUT), op = { litres: 0, pneu: 1, repos: 0, cible: {} }, d = M.dureeArret(f, e, op, 500); assert.equal(d.total - M.dureeArret(f, e, op).total, 500); assert.equal(M.dureeArret(f, e, { ...op, repos: 60 }, 500).total, M.dureeArret(f, e, { ...op, repos: 60 }).total);
 });
+test('bilan : les temps s’additionnent, le hasard se compare au risque vécu, tout arrêt a son poste', async () => {
+  const { bilan, GROUPES } = await import('../server/bilan.js'), X = await import('../shared/regles.js'); assert.deepEqual(Object.values(GROUPES).flat().filter((g) => g !== 'file').sort(), [...Object.keys(X.INCIDENTS), 'bivouac'].filter((x, i, a) => a.indexOf(x) === i).sort());
+  const r = new Race({ seed: 5, longueurKm: 60 }); r.inscrire('Ana', { setup: SETUP_DEFAUT }); r.lancer(12); const c = r.cars.find((x) => x.joueur); r.cars = r.cars.filter((x) => x === c || x.id === (c.id ? 0 : 1)); for (const x of r.cars) x.tDepart = 0; assert.equal(bilan(r, 'Ana'), null); r.ordreJoueur('Ana', { type: 'arret', genre: 'repos' });
+  for (let k = 0; k < 4000 && c.etat !== 'fini'; k++) { if (k === 40) r.ordreJoueur('Ana', { type: 'arret', genre: 'repos' }); r.dette = 5; r.avancer(0); } const b = bilan(r, 'Ana'); assert.ok(b);
+  assert.ok(Math.abs(b.postes.reduce((a, p) => a + p.moi, 0) - b.total) < 10); assert.ok(Math.abs(b.postes.reduce((a, p) => a + p.prevu, 0) - b.prevu.total) < 10); assert.ok(Math.abs(b.secteurs.reduce((a, q) => a + q.reel, 0) - b.total) < 30);
+  assert.ok(b.postes.find((p) => p.nom === 'Autres arrêts').moi >= X.INCIDENTS.repos.base * 0.7); for (const x of b.chance) assert.ok(x.attendu >= 0 && Number.isFinite(x.temps)); assert.ok(c.attendu.avarie > 0 && c.attendu.crevaison > 0);
+});
 test('avaries : aucun des choix n’est toujours le meilleur, et ouvrir la piste coûte des erreurs', () => {
   const f = fiche(SETUP_DEFAUT), x = rng(5), somme = {};
   for (let n = 0; n < 9000; n++) { const a = M.tirerAvarie(0, x); for (const km of [25, 80, 150]) { const h = km / 65, cout = (doux) => { const p = a.pente * (doux ? AVARIES.menage : 1), d = 0.1 + p * h; return (doux ? h * 160 : 0) + (d < 0.9 ? 420 + d * 2150 : 300 + 0.45 * 3750 + 500); }, s = (somme[`${a.avis}-${km}`] ??= [0, 0, 0]); s[0] += M.dureeIncident('avarie', f) + 45; s[1] += cout(true); s[2] += cout(false); } }

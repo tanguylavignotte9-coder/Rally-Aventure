@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Race } from './race.js';
+import { bilan } from './bilan.js';
 import { COURSE } from '../shared/regles.js';
 import { abonner, desabonner, prevenir, CLE_PUBLIQUE } from './alertes.js';
 import { SUJETS, delaiReponse } from '../shared/dilemmes.js';
@@ -148,6 +149,8 @@ setInterval(() => {
   tous(race.live());
   for (const j of race.inscrits.keys()) { const r = race.presence(j, regarde(j)); if (r) for (const c of clients) if (c.joueur === j && !c.cache) envoyer(c, r); }
   for (const c of clients) if (c.joueur) { const d = race.detail(c.joueur); if (d) envoyer(c, d); }
+  const finis = race.cars.filter((c) => c.etat === 'fini').length, cle = `${race.seed} ${finis}`; // le bilan se complète à chaque nouvelle arrivée
+  if (finis) for (const c of clients) if (c.joueur && c.bilan !== cle + c.joueur) { const b = bilan(race, c.joueur); if (b) { c.bilan = cle + c.joueur; envoyer(c, b); } }
 }, 1000);
 setInterval(() => { for (const c of clients) { if (!c.vivant) { c.terminate(); continue; } c.vivant = false; c.ping(); } }, 30e3);
 

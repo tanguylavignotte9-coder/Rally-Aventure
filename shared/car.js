@@ -28,6 +28,7 @@ export class Car {
     this.aide = 0; this.tBloque = 0; this.tTravers = 0; this.prochCrev = -Math.log(1 - rand()); this.cumCrev = 0;
     this.prochAv = -Math.log(1 - rand()); this.cumAv = 0; this.tRampe = 0; this.dilemmes = []; this.effet = null; this.tPouss = 0; this.finPouss = 0; this.bivDit = -1; this.dernierBiv = -1; this.malade = null; this.prochMal = -Math.log(1 - rand()); this.tGuet = 600; this.finLent = { crue: 0, ciel: 0 };
     this.chrono = []; this.passages = []; this.tArret = 0; this.journal = []; this.vmaxVue = 0; this.nbDoubles = 0;
+    this.compte = {}; this.attendu = { crevaison: 0, avarie: 0, erreur: 0 }; this.nbSorties = 0; this.nbTetes = 0; this.kmMouilles = 0; // pour le bilan : [nombre, secondes] par arrêt, et incidents attendus en moyenne avec ces risques
   }
 
   noter(R, txt, type = 'info', prive = false) { this.journal.push({ t: R.t, s: this.s, txt, type }); if (this.journal.length > 500) this.journal.shift(); if (!prive) R.emit?.(this, txt, type); }
@@ -108,6 +109,7 @@ export class Car {
     if (e.avarie) M.aggraver(e, dt, al < 2);
     else {
       this.retirer('avarie'); const T = M.tauxAvaries(this.f, e, al, route.RO[i], route.SF[i], this.c); let somme = 0; for (const x of T) somme += x;
+      if (this.vx > 5) this.attendu.avarie += (somme * dt) / 3600;
       if (this.vx > 5 && (this.cumAv += (somme * dt) / 3600) > this.prochAv) {
         this.cumAv = 0; this.prochAv = -Math.log(1 - this.rand()); let u = this.rand() * somme, k = 0; while (k < T.length - 1 && (u -= T[k]) > 0) k++;
         e.avarie = M.tirerAvarie(k, this.rand); const o = M.PANNES[k].organe; e.dmg[o] = Math.min(1, e.dmg[o] + 0.05); this.noter(R, `signale : ${M.PANNES[k].nom.toLowerCase()}`, 'incident'); this.demander(R, { genre: 'avarie' });
@@ -174,7 +176,8 @@ export class Car {
     // Bifurcations : une mauvaise lecture oblige à faire demi-tour
     while (this.navI < route.nav.length && route.nav[this.navI].s < this.s) {
       const g = route.nav[this.navI++];
-      if (!this.stop && this.rand() < M.effetTraces(R.cars.filter((o) => o !== this && o.s > g.s + 20).length, this.c.hum) * M.risqueErreur(e.fatigue, this.c, g.diff) * (this.malade ? DILEMMES.malade.nav : 1)) this.arreterIci(R, 'erreur', 60);
+      const pErr = M.effetTraces(R.cars.filter((o) => o !== this && o.s > g.s + 20).length, this.c.hum) * M.risqueErreur(e.fatigue, this.c, g.diff) * (this.malade ? DILEMMES.malade.nav : 1); this.attendu.erreur += Math.min(1, pErr);
+      if (!this.stop && this.rand() < pErr) this.arreterIci(R, 'erreur', 60);
     }
   }
 
@@ -215,7 +218,8 @@ export class Car {
   }
 
   repartir(R) {
-    const g = this.op.genre, e = this.e;
+    const g = this.op.genre, e = this.e, q = (this.compte[g] ??= [0, 0]); q[0]++; q[1] += R.t - this.op.debut;
+    if (this.op.attente) { const f = (this.compte.file ??= [0, 0]); f[0]++; f[1] += Math.min(this.op.attente, R.t - this.op.debut); }
     if (g === 'bivouac') { M.appliquerArret(this.f, e, this.op.op); if (this.malade && this.op.op.repos >= DILEMMES.malade.repos) this.malade.reste = 0; }
     else if (g === 'crevaison') { e.creve = 0; e.secours--; e.usure *= 0.8; }
     else if (g === 'meche') e.creve = 0;
@@ -504,7 +508,7 @@ export class Car {
     this.x += (this.vx * cp - this.vy * sp) * DT; this.z += (this.vx * sp + this.vy * cp) * DT;
     this.u += (Math.min(u1, 1) - this.u) * 0.1;
     M.user(f, e, al, pr, si, ro, c, this.vx, this.u, load, DT);
-    this.cumCrev += M.risqueCrevaison(e, al, pr, si, ro, this.vx) * this.vx * DT;
+    const dCrev = M.risqueCrevaison(e, al, pr, si, ro, this.vx) * this.vx * DT; this.cumCrev += dCrev; if (!e.creve) this.attendu.crevaison += dCrev;
     this.poussiere = clamp(({ 0: 0.7, 1: 1, 2: 0.35, 3: 0.9, 4: 0.55, 5: 0.04 })[si] * (1 - c.hum * 1.2), 0, 1) * clamp(this.vx / 18, 0, 1);
     if (this.vx > this.vmaxVue) this.vmaxVue = this.vx;
   }
@@ -542,13 +546,13 @@ export class Car {
       if (vn > 0) {
         const j = vn * 1.25, tx = wx * 0.985 - nx * sg * j, tz = wz * 0.985 - nz * sg * j;
         this.vx = Math.max(0, tx * cp + tz * sp); this.vy = -tx * sp + tz * cp; this.r *= 0.6;
-        if (vn > 1.2) { this.choc(R, TALUS.degats * (vn - 1) ** TALUS.exposant, 'sortie'); this.cumCrev += (vn / TALUS.crevaison) ** 2; this.vx *= 0.82; }
+        if (vn > 1.2) { this.choc(R, TALUS.degats * (vn - 1) ** TALUS.exposant, 'sortie'); this.nbSorties++; this.cumCrev += (vn / TALUS.crevaison) ** 2; this.attendu.crevaison += (vn / TALUS.crevaison) ** 2; this.vx *= 0.82; }
       }
     }
     // Tête-à-queue ou travers prolongé
     let ec = this.psi - th; ec -= Math.round(ec / (2 * Math.PI)) * 2 * Math.PI;
     if (this.man) return;
-    if (Math.abs(ec) > 1.1) { this.tTravers += DT; this.aVoulu = -3; if (this.tTravers > 1 && this.vx < 1) { this.man = { sens: -1, s: this.s, l: 0, t: 0 }; this.vx = 0; this.tTravers = 0; this.noter(R, 'part en tête-à-queue et doit manœuvrer', 'incident'); } if (Math.abs(ec) > 1.45) this.vx = Math.max(0, this.vx - 6 * DT); }
+    if (Math.abs(ec) > 1.1) { this.tTravers += DT; this.aVoulu = -3; if (this.tTravers > 1 && this.vx < 1) { this.man = { sens: -1, s: this.s, l: 0, t: 0 }; this.vx = 0; this.tTravers = 0; this.nbTetes++; this.noter(R, 'part en tête-à-queue et doit manœuvrer', 'incident'); } if (Math.abs(ec) > 1.45) this.vx = Math.max(0, this.vx - 6 * DT); }
     else this.tTravers = 0;
 
     if (this.stop) {
@@ -564,7 +568,7 @@ export class Car {
     if (this.vx < 2.5 && this.aVoulu > 1 && !this.stop && R.t > this.aide && !(this.bloque && Math.abs(this.bloque.s - this.s) < 20)) { if ((this.tRampe += DT) > 12) { this.tRampe = 0; this.stop = { s: this.s, genre: 'enlise', cote: true }; this.commencerArret(R); return; } } else if (this.vx > 4) this.tRampe = 0;
 
     if (this.cumCrev > this.prochCrev && !this.e.creve) { this.cumCrev = 0; this.prochCrev = -Math.log(1 - this.rand()); this.e.creve = 1; this.noter(R, 'crève !', 'incident'); }
-    const km = Math.floor(this.s / 1000); while (this.chrono.length <= km) this.chrono.push(R.t - this.tDepart);
+    const km = Math.floor(this.s / 1000); while (this.chrono.length <= km) { this.chrono.push(R.t - this.tDepart); if (this.c.hum > 0.35) this.kmMouilles++; }
     const k = this.secteur(R); if (k > this.passages.length) { this.passages.push(R.t - this.tDepart); R.passage?.(this, k); }
     if (this.s >= route.total - 12) { this.etat = 'fini'; this.tFin = R.t - this.tDepart; this.passages.push(this.tFin); this.vx = 0; this.noter(R, 'franchit la ligne d’arrivée !', 'arrivee'); }
   }

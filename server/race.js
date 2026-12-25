@@ -4,11 +4,15 @@ import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, animer, NOMS_BOTS, COULEURS } from '../shared/bots.js';
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
-import { nettoyerPlan } from '../shared/model.js';
+import { nettoyerPlan, PANNES } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
 import { REPONSES } from '../shared/dilemmes.js';
-import { COURSE, DEPARTS, RETOUR } from '../shared/regles.js';
+import { estimer } from '../shared/estimate.js';
+import { COURSE, DEPARTS, RETOUR, VISIBLE } from '../shared/regles.js';
 
+const seuils = (L, v) => L.reduce((a, x) => a + (v >= x ? 1 : 0), 0);
+/** État visible, sur deux bits chacun : fumée et tôle. Une avarie de moteur ou de refroidissement fume toujours un peu. */
+const fumee = (e) => Math.max(seuils(VISIBLE.fumee, Math.max(e.dmg.moteur, e.dmg.refroid)), e.avarie && ['moteur', 'refroid'].includes(PANNES[e.avarie.k].organe) ? 1 : 0), tole = (e) => seuils(VISIBLE.tole, e.dmg.chassis);
 const ETATS = { attente: 0, course: 1, arret: 2, fini: 3 };
 
 export class Race {
@@ -38,7 +42,7 @@ export class Race {
     for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
     const rang = Object.keys(DEPARTS); liste.sort((a, b) => rang.indexOf(a.plan.depart) - rang.indexOf(b.plan.depart)); // à souhait égal, le tirage au sort décide
     this.heureDepart = heure; this.t = 0; const file = Math.min(9, (LIGNE_DEPART - 10) / liste.length); // m entre deux voitures dans la file
-    this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * COURSE.ecartDepart; c.ligne = LIGNE_DEPART; c.ecartFile = file; c.placer(this, LIGNE_DEPART - i * file, 0); return c; });
+    this.cars = liste.map((l, i) => { const c = new Car({ id: i, numero: 201 + i, ...l, rand: rng(this.seed * 131 + i) }); c.tDepart = 10 + i * COURSE.ecartDepart; c.ligne = LIGNE_DEPART; c.ecartFile = file; c.placer(this, LIGNE_DEPART - i * file, 0); if (c.joueur) c.prevu = estimer(this.route, c.f, c.setup, c.plan, { heureDepart: heure }); return c; });
     this.phase = 'course'; this.departReel = Date.now();
     this.evt(null, 'La course est lancée !', 'course'); this.onPhase?.();
   }
@@ -156,7 +160,7 @@ export class Race {
     b.writeUInt8(1, 0); b.writeDoubleLE(this.t, 1); b.writeUInt8(n, 9);
     const u8 = (v) => clamp(Math.round(v), 0, 255), i16 = (v) => clamp(Math.round(v), -32767, 32767), tour = 2 * Math.PI;
     for (const c of this.cars) {
-      b.writeUInt8(c.id, o); b.writeUInt8(ETATS[c.etat], o + 1); b.writeUInt8((c.e.creve ? 1 : 0) | (c.cede > this.t ? 2 : 0) | (c.air > 0.08 ? 4 : 0), o + 2);
+      b.writeUInt8(c.id, o); b.writeUInt8(ETATS[c.etat], o + 1); b.writeUInt8((c.e.creve ? 1 : 0) | (c.cede > this.t ? 2 : 0) | (c.air > 0.08 ? 4 : 0) | (fumee(c.e) << 3) | (tole(c.e) << 5), o + 2);
       b.writeUInt32LE(Math.round(c.s * 1000), o + 3); b.writeInt32LE(Math.round(c.x * 1000), o + 7); b.writeInt32LE(Math.round(c.z * 1000), o + 11); b.writeInt16LE(i16(c.d * 1000), o + 15);
       b.writeInt16LE(i16((c.psi - Math.round(c.psi / tour) * tour) * 10000), o + 17); b.writeInt16LE(i16(c.vx * 100), o + 19); b.writeInt16LE(i16(c.delta * 10000), o + 21); b.writeInt16LE(i16(c.comp * 1000), o + 23);
       b.writeInt16LE(i16(c.ax * 500), o + 25); b.writeInt16LE(i16(c.ay * 500), o + 27);

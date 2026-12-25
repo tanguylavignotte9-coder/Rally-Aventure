@@ -2,6 +2,7 @@
 import { h, duree, minutes, heure, vers } from '/util.js';
 import * as C from '/shared/catalog.js';
 import * as M from '/shared/model.js';
+import { vueBilan } from '/ui/bilan.js';
 import { COURSE, RESERVE, CRANS, PARIS, RISQUES, CONSIGNES, SITUATIONS, RIVAL, DEPARTS } from '/shared/regles.js';
 import { estimer } from '/shared/estimate.js';
 import { bulletin } from '/shared/weather.js';
@@ -69,6 +70,7 @@ export function vuePreparer(el, app) {
     if (!app.route || !setup) return; const y = el.scrollTop, bl = [], R = route();
     if (absent()) {
       const [titre, texte] = app.moi ? ['Tu es arrivé !', `Temps de course : ${duree(app.moi.passages.at(-1))}. Il n’y a plus rien à régler.`] : ['La course est partie', 'Tu n’es pas inscrit à celle-ci. Suis-la en direct ou étudie le parcours : les inscriptions rouvriront pour la prochaine.'];
+      if (app.moi && app.bilan) { gauche.replaceChildren(vueBilan(app)); resume.hidden = action.hidden = true; el.scrollTop = y; return; }
       gauche.replaceChildren(h('h2', {}, titre), h('p.muet', {}, texte), h('div.rang', {}, h('button.fort', { onclick: () => app.aller('direct') }, 'Voir le direct'), h('button', { onclick: () => app.aller('parcours') }, 'Voir le parcours'))); resume.hidden = action.hidden = true; return;
     }
     resume.hidden = action.hidden = false;
@@ -216,6 +218,7 @@ export function vuePreparer(el, app) {
 
   app.on('nouvelle', () => { est = null; travail++; etape = 0; vu = -1; page = 'plan'; charger(); });
   app.on('course', (m) => { if (!setup || (m.inscription && !modifie)) charger(); if (app.vue === 'preparer') montrer(); });
+  app.on('bilan', () => { if (app.vue === 'preparer') montrer(); });
   // En course, la frise et les heures suivent la voiture ; les cartes ne sont refaites qu'au changement de secteur.
   let premier = true, fini = false; app.on('moi', () => {
     if (app.vue !== 'preparer') return; dessinerDilemmes(); if (premier || absent() !== fini || secteurActuel() !== vu) { premier = false; return montrer(); } if (!fini && enCourse() && Math.abs(app.T - tEst) > 60 * Math.max(1, app.meta.vitesse)) estimerTout();
