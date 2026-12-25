@@ -1,6 +1,8 @@
 // Poussière, projections et pluie.
 import * as T from 'three';
-const DUST = ['#dcb27a', '#b9a68a', '#a3907f', '#b57a52', '#ded5c0', '#8f8c88'].map((c) => new T.Color(c));
+/** Une couleur par surface, puis la fumée, de la vapeur à la fumée noire. */
+export const FUMEE = 5;
+const DUST = ['#dcb27a', '#b9a68a', '#a3907f', '#b57a52', '#ded5c0', '#8f8c88', '#d9dcdc', '#55524f', '#2a2725'].map((c) => new T.Color(c));
 
 export class Poussiere {
   constructor(scene, n) {

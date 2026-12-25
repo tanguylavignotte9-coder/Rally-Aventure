@@ -155,9 +155,9 @@ function livree(c, mobile) {
 }
 /** Poussière et boue : gagnent la caisse par le bas au fil des kilomètres. */
 function salissure(m, u, force = 1) {
-  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLoc=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLoc;uniform float sale;uniform vec3 terre;float sh(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}float sn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(sh(i),sh(i+vec3(1,0,0)),f.x),mix(sh(i+vec3(0,1,0)),sh(i+vec3(1,1,0)),f.x),f.y),mix(mix(sh(i+vec3(0,0,1)),sh(i+vec3(1,0,1)),f.x),mix(sh(i+vec3(0,1,1)),sh(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat bruit=.6*sn(vLoc*5.)+.4*sn(vLoc*17.);float crasse=clamp(sale*${force.toFixed(2)}*(1.75-vLoc.y*.85+max(0.,-vLoc.x)*.22+(bruit-.5)*1.5),0.,.88);diffuseColor.rgb=mix(diffuseColor.rgb,terre*(.75+.5*bruit),crasse);`)
+  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc;uniform float abime;uniform float graine;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLoc=position;float bo=sin(position.x*4.1+graine)*sin(position.y*5.3+1.)*sin(position.z*3.7+graine*2.);transformed.xz*=1.-max(0.,bo-.08)*.17*abime;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLoc;uniform float sale;uniform float abime;uniform float graine;uniform vec3 terre;float sh(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}float sn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(sh(i),sh(i+vec3(1,0,0)),f.x),mix(sh(i+vec3(0,1,0)),sh(i+vec3(1,1,0)),f.x),f.y),mix(mix(sh(i+vec3(0,0,1)),sh(i+vec3(1,0,1)),f.x),mix(sh(i+vec3(0,1,1)),sh(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat bruit=.6*sn(vLoc*5.)+.4*sn(vLoc*17.);float crasse=clamp(sale*${force.toFixed(2)}*(1.75-vLoc.y*.85+max(0.,-vLoc.x)*.22+(bruit-.5)*1.5),0.,.88);float zone=smoothstep(.72-.42*abime,.9-.3*abime,sn(vLoc*1.7+graine)+.12*(bruit-.5));float raye=${force === 1 ? '1.' : '0.'}*clamp(abime*3.,0.,1.)*zone*smoothstep(.5,.75,sn(vec3(vLoc.x*4.+vLoc.y*3.,vLoc.y*55.,vLoc.z*22.)));diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.05),vec3(.36,.37,.38),bruit),raye);diffuseColor.rgb*=1.-.35*zone*abime;diffuseColor.rgb=mix(diffuseColor.rgb,terre*(.75+.5*bruit),crasse);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,1.,crasse);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-crasse;'); };
   m.customProgramCacheKey = () => 'sale' + force; return m;
 }
@@ -168,9 +168,9 @@ const rond = (f) => { const c = document.createElement('canvas'); c.width = c.he
 export class Voiture3D {
   constructor(c, qualite) {
     this.c = c; const P = (this.P = pieces(c.type, qualite.mobile)), g = (this.g = new T.Group()), env = qualite.env ?? null; this.corps = new T.Group(); g.add(this.corps); this.roues = [];
-    this.u = { sale: { value: 0 }, terre: { value: TERRE[1].clone() } };
+    this.u = { abime: { value: 0 }, graine: { value: 1 + (c.id * 1.7) % 6 }, sale: { value: 0 }, terre: { value: TERRE[1].clone() } };
     const peinture = new (qualite.mobile ? T.MeshStandardMaterial : T.MeshPhysicalMaterial)({ map: livree(c, qualite.mobile), roughness: 0.42, metalness: 0.15, envMap: env, ...(qualite.mobile ? {} : { clearcoat: 0.6, clearcoatRoughness: 0.12 }) });
-    const mat = salissure(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15, envMap: env, side: T.DoubleSide }), this.u, 0.8); salissure(peinture, this.u); const pneus = salissure(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1, envMap: env }), { sale: this.u.sale, terre: this.u.terre }, 0.55);
+    const mat = salissure(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15, envMap: env, side: T.DoubleSide }), this.u, 0.8); salissure(peinture, this.u); const pneus = salissure(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1, envMap: env }), { sale: this.u.sale, terre: this.u.terre, abime: { value: 0 }, graine: this.u.graine }, 0.55);
     this.mPhare = new T.MeshBasicMaterial({ color: '#cfd6d8' }); this.mFeu = new T.MeshBasicMaterial({ color: '#5a0d08' }); this.mVerre = new T.MeshStandardMaterial({ color: '#0f1a1e', roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.52, envMap: env, side: T.DoubleSide, depthWrite: false }); this.mats = [peinture, mat, pneus, this.mVerre];
     for (const [geo, m, o_] of [[P.pein, peinture, 1], [P.fixe, mat, 1], [P.detail, mat, 0], [P.phares, this.mPhare, 0], [P.feux, this.mFeu, 0], [P.verre, this.mVerre, 0]]) { const o = new T.Mesh(geo, m); o.castShadow = !!o_; o.receiveShadow = m !== this.mVerre; this.corps.add(o); if (geo === P.detail) this.detail = o; }
     const [xr, xv, r, vo] = P.f.roues; for (const x of [xv, xr]) for (const z of [-1, 1]) { const pv = new T.Group(), m = new T.Mesh(P.roue, pneus); m.castShadow = true; m.receiveShadow = true; pv.position.set(x, r, z * vo); pv.add(m); g.add(pv); this.roues.push({ pv, m, av: x > 0, r }); }
@@ -183,10 +183,12 @@ export class Voiture3D {
   }
   /** km : distance depuis le dernier lavage ; surf : surface roulée ; humide : 0 à 1. */
   salir(km, surf, humide) { this.u.sale.value = clamp(0.02 + km / 300, 0, 0.55) * (1 + 0.35 * humide); this.u.terre.value.lerp(this.teinte ??= new T.Color(), 0.02); this.teinte.copy(TERRE[surf]).lerp(BOUE, humide * 0.7); }
+  /** Ce que tout le monde voit : pneu à plat et tôle froissée. fl : octet d'état de l'instantané. */
+  abimer(fl) { const plat = fl & 1; if (plat && !this.plat) this.crevee = Math.floor(Math.random() * 4); this.plat = plat; this.u.abime.value = ((fl >> 5) & 3) / 3; }
   maj(p, dt, nuit, cam) {
     const pas = Math.min(dt, 0.1); this.rot -= (p.v * pas * (p.accel || 1)) / this.roues[0].r;
-    this.corps.rotation.set(-p.roulis, 0, p.tangage); this.corps.position.y = p.assiette; for (const m of this.mats) m.envMapIntensity = lerp(0.6, 0.05, nuit);
-    this.roues.forEach((w, i) => { w.m.rotation.z = this.rot; w.pv.rotation.y = w.av ? -p.volant : 0; w.pv.position.y = w.r + p.debat[i]; });
+    const k = this.plat ? this.crevee : -1, av = k >= 0 ? (k < 2 ? 1 : -1) : 0, cote = k >= 0 ? (k & 1 ? 1 : -1) : 0; this.corps.rotation.set(-p.roulis + 0.032 * cote, 0, p.tangage - 0.022 * av); this.corps.position.y = p.assiette; for (const m of this.mats) m.envMapIntensity = lerp(0.6, 0.05, nuit);
+    this.roues.forEach((w, i) => { w.m.rotation.z = this.rot; w.pv.rotation.y = w.av ? -p.volant : 0; w.pv.position.y = (i === k ? 0.76 : 1) * w.r + p.debat[i]; w.pv.scale.set(i === k ? 1.06 : 1, i === k ? 0.76 : 1, i === k ? 1.22 : 1); }); // à plat : le pneu s'écrase et s'élargit
     this.mFeu.color.set(p.frein > 0.08 ? '#ff2a14' : nuit > 0.3 ? '#a01208' : '#5a0d08'); this.mPhare.color.set(nuit > 0.25 ? '#fffbe8' : '#cfd6d8');
     const a = Math.cos(p.psi) * (cam.x - this.g.position.x) + Math.sin(p.psi) * (cam.z - this.g.position.z), d = Math.hypot(cam.x - this.g.position.x, cam.z - this.g.position.z) || 1; this.detail.visible = d < 170; const f = smooth(4, 11, d) * Math.max(0, a / d) ** 3 * (0.12 + 0.88 * nuit); this.halo.material.opacity = f; this.halo.visible = f > 0.02; this.halo.scale.setScalar(1.5 + d * 0.016);
   }

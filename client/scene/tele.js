@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { Monde } from './monde.js';
 import { Voiture3D } from './voitures.js';
-import { Poussiere, Pluie, Son, Traces } from './effets.js';
+import { Poussiere, FUMEE, Pluie, Son, Traces } from './effets.js';
 import { STEP, reliefDanger, dangerEn } from '/shared/route.js';
 import { noise1, clamp, lerp } from '/shared/rng.js';
 import { meteo } from '/shared/weather.js';
@@ -115,6 +115,8 @@ export class Tele {
       q.assiette = clamp(0.103 - q.comp, -0.2, 0.32); const mou = 1 - Math.exp(-8 * dt); v.ro = (v.ro ?? 0) + (clamp(q.ay * 0.018, -0.13, 0.13) - (v.ro ?? 0)) * mou; v.ta = (v.ta ?? 0) + (clamp(q.ax * 0.013, -0.085, 0.07) - (v.ta ?? 0)) * mou; q.roulis = v.ro + 0.012 * noise1(q.s / 4, 3); q.tangage = v.ta + 0.012 * noise1(q.s / 5, 4) * Math.min(1, q.v / 8); q.accel = vit; const ro = app.route.RB[q.i], air = q.comp < 0 ? 0.6 * q.assiette : 0; q.debat = [0, 1, 2, 3].map((k) => air + q.sols[k] + clamp(ro, 0, 0.8) * 0.085 * noise1(q.s / 1.7 + k * 40 - (k > 1 ? 1.6 : 0), 8 + (k & 1)) * Math.min(1, q.v / 6) + q.roulis * (k & 1 ? 0.5 : -0.5) * 0.3);
       v.g.position.set(q.x - O.x, q.y - O.y + 0.02, q.z - O.z); v.g.rotation.set(0, 0, 0); v.g.rotateY(-q.psi); v.g.rotateZ(Math.atan(q.pente * Math.cos(q.ec))); v.maj(q, dt, met.nuit, this.cam.position); const lav = app.route.bivouacs.reduce((m, b) => (b.s < q.s ? b.s : m), 0); v.salir((q.s - lav) / 1000, app.route.SF[q.i], met.humide);
       if (loin < 250 && q.v > 3 && M.gue(q.s)) for (let k = 0; k < (this.q.mobile ? 2 : 6); k++) { const c = k & 1 ? 1 : -1, fx = Math.cos(q.psi), fz = Math.sin(q.psi); this.dust.emettre(q.x + fx * 1.2 - fz * c, q.y + 0.2, q.z + fz * 1.2 + fx * c, fx * q.v * 0.5 - fz * c * 4, 2.2 + Math.random() * 2.4, fz * q.v * 0.5 + fx * c * 4, 0.45, 0.8, 5, 0.3); }
+      v.abimer(q.fl); const fum = (q.fl >> 3) & 3; // fumée du capot : vapeur, grise, puis noire
+      if (fum && loin < 500) { v.fume = (v.fume || 0) + dt * (this.q.mobile ? 7 : 16) * (0.6 + 0.4 * fum); while (v.fume > 1) { v.fume--; const fx = Math.cos(q.psi), fz = Math.sin(q.psi), a = 1.2 - Math.random() * 0.4, b = (Math.random() - 0.5) * 0.7; this.dust.emettre(q.x + fx * a - fz * b, q.y + 1.15, q.z + fz * a + fx * b, fx * q.v * 0.92, 1.1 + Math.random() * 0.8, fz * q.v * 0.92, 0.3 + 0.13 * fum, 0.9 + 0.3 * fum, FUMEE + fum, 0.12 + 0.08 * fum); } } else v.fume = 0;
       if (id === this.sujet) Object.assign(p, q);
       const surf = app.route.SF[q.i]; if (loin < 400) this.traces.rouler(v, q, surf, met.humide, (s, d) => M.chaussee(s, d)[1], O);
       if (q.glisse > 0.12 && q.v > 6 && loin < 160 && surf !== 5 && !this.q.mobile) for (let k = 0; k < 3; k++) if (Math.random() < dt * 60 * Math.min(1, q.glisse * 2.5)) { const fx = Math.cos(q.psi), fz = Math.sin(q.psi), c = (Math.random() < 0.5 ? 1 : -1) * 0.8, l = -Math.sign(q.volant || 1) * q.v * 0.12; this.dust.emettre(q.x - fx * 1.5 - fz * c, q.y + 0.15, q.z - fz * 1.5 + fx * c, fx * q.v * 0.35 - fz * l, 1.5 + Math.random() * 2.5, fz * q.v * 0.35 + fx * l, 0.5 + Math.random() * 0.4, 1.1, surf, 0.5); } // gerbe de terre vers l’extérieur
