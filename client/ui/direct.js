@@ -1,7 +1,8 @@
 // Vue en direct : habillage télévisé, classement, stand de l'équipe.
 import { h, ecart, duree, minutes, heure, vers } from '/util.js';
 import { SURFACES, dangerEn } from '/shared/route.js';
-import { PNEUS, fiche } from '/shared/catalog.js';
+import { PNEUS, VEHICULES, fiche } from '/shared/catalog.js';
+import { nomRapport } from '/shared/boite.js';
 import * as M from '/shared/model.js';
 import { INCIDENTS, CAUSES, RISQUES } from '/shared/regles.js';
 import { meteo, temps, bulletin } from '/shared/weather.js';
@@ -40,11 +41,11 @@ export function vueDirect(el, app) {
     for (const b of modes) b.setAttribute('aria-pressed', b.dataset.k === mode);
     (mode === 'piste' ? [...L.cl].sort((a, b) => a.pr - b.pr) : L.cl).forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.b.className = r.id === app.meta.monId ? 'moi' : ''; l.b.setAttribute('aria-pressed', suivi === r.id); l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.textContent = c.nom; l.ec.textContent = mode === 'piste' ? (r.et === 2 ? OPS[r.op] : delta(r)) : r.fin ? duree(r.fin) : r.et === 2 ? OPS[r.op] : ecart(r.e); });
   }
-  let ped = null, vit = null, ciel = null, vuCiel = '', pq = null, tPq = 0, info = null, dernier = null;
+  let ped = null, vit = null, rap = null, tours = null, boite = null, ciel = null, vuCiel = '', pq = null, tPq = 0, info = null, dernier = null;
   function dessinerSynthe() {
     const id = tele?.sujet, L = app.live; if (id === null || id === undefined || !L) { synthe.hidden = true; gps.cacher(); el.classList.add('sans-synthe'); return; } el.classList.remove('sans-synthe'); synthe.hidden = false;
     const c = v(id), rg = L.cl.findIndex((r) => r.id === id), r = L.cl[rg], q = app.route.secteurs[Math.min(app.route.secteurs.length - 1, Math.floor(r.s / app.route.secteurs[0].s1))];
-    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); ciel = h('span.ciel'); vuCiel = ''; pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), ciel, h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
+    if (dernier !== id) { dernier = id; vit = h('b', {}, '0'); rap = h('b', {}, 'N'); tours = h('i.tours', { 'aria-hidden': 'true' }); boite = VEHICULES.find((x) => x.id === c.type).boite; ped = [h('i', { style: '--c:#4fc38a' }), h('i', { style: '--c:#ff6257' })]; info = h('span'); ciel = h('span.ciel'); vuCiel = ''; pq = h('div.pourquoi', { 'aria-live': 'off' }); tPq = 0; synthe.replaceChildren(h('div.num', { style: `--c:${c.couleur}` }, String(c.numero)), h('div.id', {}, h('b', {}, c.nom), ciel, h('br'), info, pq), h('div.kmh', {}, vit, h('span', {}, 'km/h')), h('div.rap', { title: 'Rapport engagé et régime du moteur' }, rap, tours), h('div.ped', { 'aria-hidden': 'true' }, ped)); }
     const T = temps(meteo(app.route, r.s, app.meta.heureDepart + L.T / 3600, mT)), nuit = mT.nuit > 0.5, cle = `${T.id}${nuit}`; if (cle !== vuCiel) { vuCiel = cle; ciel.replaceChildren(iconeMeteo(T, nuit, 17), ` ${nomTemps(T, nuit)} · ${c.modele}`); }
     info.textContent = `P${rg + 1} · km ${Math.round(r.s / 1000)} · ${r.et === 2 ? `${OPS[r.op]}, encore ${minutes(r.reste)}` : r.et === 3 ? 'Arrivé' : r.et === 0 ? `Départ dans ${minutes(c.tDepart - L.T)}` : `${SURFACES[app.route.SF[Math.min(app.route.N - 1, Math.round(r.s / 5))]].nom} · secteur ${q.i + 1}`}${r.cr ? ' · CREVAISON' : ''}`;
     const autre = L.cl.map((o) => ({ o, d: Math.abs(o.s - r.s) })).filter((o) => o.o.id !== id && o.o.et === 1 && r.et === 1 && o.d < 120).sort((a, b) => a.d - b.d)[0];
@@ -58,7 +59,7 @@ export function vueDirect(el, app) {
     if (lent && p.cause) return `${lent} : ${(CAUSES[p.cause] === 'danger' && nom) || CAUSES[p.cause]}`;
     return nom ? (g.libre && g.c ? `Contourne : ${nom}` : `Danger : ${nom}`) : '';
   }
-  function surImage(p) { if (!vit || !p) return; gps.dessiner(p, tele.sujet); const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(Math.abs(p.v) * 3.6); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
+  function surImage(p) { if (!vit || !p) return; gps.dessiner(p, tele.sujet); const now = performance.now(); if (now - tPq > 350) { const t = pourquoi(p); if (t !== pq.textContent) { pq.textContent = t; pq.classList.toggle('frein', /^(Fr|L)/.test(t)); } tPq = now; } vit.textContent = Math.round(Math.abs(p.v) * 3.6); const nr = nomRapport(boite, p.rap); if (nr !== rap.textContent) rap.textContent = nr; tours.style.setProperty('--h', `${Math.round(Math.max(p.reg, boite.ralenti / boite.max) * 100)}%`); tours.classList.toggle('haut', p.reg > 0.92); ped[0].style.setProperty('--h', `${Math.round(p.gaz * 100)}%`); ped[1].style.setProperty('--h', `${Math.round(p.frein * 100)}%`); if (tele.sujet !== dernier) { dessinerSynthe(); dessinerTour(); } }
 
   function ajouterFil(e) {
     if (e.type === 'info') return; const txt = `${e.qui ? e.qui + (e.type === 'chat' ? ' : ' : ' ') : ''}${e.txt}`; fil.prepend(h('div', { class: e.type }, txt)); while (fil.children.length > 4) fil.lastChild.remove();

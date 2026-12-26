@@ -34,7 +34,7 @@ export const PRESSIONS = [
 ];
 export const ORGANES = [
   { id: 'moteur', nom: 'Moteur', effet: 'perte de puissance' },
-  { id: 'transmission', nom: 'Transmission', effet: 'perte de motricité' },
+  { id: 'transmission', nom: 'Transmission', effet: 'perte de motricité, rapports plus lents à passer' },
   { id: 'suspension', nom: 'Suspension', effet: 'vitesse réduite sur chemin cassant' },
   { id: 'refroid', nom: 'Refroidissement', effet: 'le moteur s’use plus vite' },
   { id: 'chassis', nom: 'Châssis et direction', effet: 'moins précise en virage' },
@@ -74,7 +74,8 @@ export const souffle = (f, c) => 1 - (TERRAIN.air * f.air * Math.max(0, c?.alt |
 export const ventFace = (c, th) => (c.vent ? -TERRAIN.vent * c.vent * Math.cos(c.dir - th) : 0);
 /** Traînée de l'air, en newtons. */
 export const trainee = (f, v, face = 0) => 0.6 * f.cda * (v + face) * Math.abs(v + face);
-export const puissance = (f, e, c) => f.kw * 1000 * 0.86 * souffle(f, c) * (1 - 0.55 * e.dmg.moteur ** 2) * (1 - 0.35 * e.dmg.transmission ** 2);
+/** Puissance maximale aux roues, au meilleur régime. La boîte (`boite.js`) dit quelle part en est disponible à chaque vitesse. */
+export const puissance = (f, e, c) => f.kw * 1000 * 0.9 * souffle(f, c) * (1 - 0.55 * e.dmg.moteur ** 2) * (1 - 0.35 * e.dmg.transmission ** 2);
 
 /** Vitesse de confort sur chemin cassant (m/s). */
 export const vConfort = (f, e, ro) => (57 * f.travel * (1 - 0.5 * e.dmg.suspension ** 1.5)) / (0.55 + 3.1 * ro);
@@ -123,18 +124,21 @@ export function vLimite(f, e, al, pr, ro, kv, si, kappa, c) {
   return Math.max(v, 3);
 }
 
-/** Usure pendant dt. u : part d'adhérence utilisée (0..1), load : charge moteur (0..1). */
-export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
+/** Usure de la transmission par changement de rapport, à pleine charge. */
+const USURE_PASSAGE = 0.9e-5;
+/** Usure pendant dt. u : part d'adhérence utilisée (0..1), load : charge moteur (0..1), reg : régime (0..1), passages : rapports changés. */
+export function user(f, e, al, pr, si, ro, c, v, u, load, dt, reg = 0.7, passages = 0) {
   const D = e.dmg, S = SURFACES[si], P = PNEUS[e.pneu], ds = v * dt;
-  const watts = load * f.kw * 1000 * 0.95 * souffle(f, c);
+  // Tourner vite coûte de l'essence même à faible charge ; pied levé, l'injection est coupée
+  const watts = (load * 0.86 + (load > 0.02 ? 0.03 + 0.08 * reg * reg : 0)) * f.kw * 1000 * souffle(f, c);
   e.fuel = Math.max(0, e.fuel - (watts * dt * f.conso) / (0.3 * 34.2e6) - 0.0011 * dt);
   e.usure = Math.min(1, e.usure + (ds / 430e3) * S.wear * (1 - 0.35 * c.hum) * P.use[si] * PRESSIONS[pr].usure * (0.45 + 1.9 * u * u) * (masse(f, e) / 1950) * (1 + Math.max(0, c.temp - 25) * 0.012));
   const q = v / vConfort(f, e, ro), q3 = q * q * q;
   D.suspension = Math.min(1, D.suspension + 2.08e-5 * q3 * dt / f.robust);
   D.chassis = Math.min(1, D.chassis + 1.31e-5 * q3 * q * dt / f.chocs);
   const chaud = 1 + Math.max(0, c.temp - 24) * 0.02;
-  D.moteur = Math.min(1, D.moteur + 0.73e-5 * (0.25 + 1.7 * load * load) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt / f.robust);
-  D.transmission = Math.min(1, D.transmission + 0.655e-5 * (0.25 + load * (1.1 + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt / f.robust);
+  D.moteur = Math.min(1, D.moteur + 0.73e-5 * (0.25 + 1.7 * load * load) * (0.62 + 0.6 * reg * reg) * f.usMoteur * (1 + 1.6 * D.refroid ** 2) * chaud * dt / f.robust);
+  D.transmission = Math.min(1, D.transmission + 0.655e-5 * (0.25 + load * ((f.boite.variateur ? 1.1 * chaud : 0.8) + (si === 0 ? 0.9 : 0)) + 0.5 * ro) * dt / f.robust + (passages * USURE_PASSAGE * (0.4 + load)) / f.robust);
   D.refroid = Math.min(1, D.refroid + 0.7e-5 * (0.3 + load * 1.4) * chaud * (1 + METEO.encrasse * (c.sable || 0)) * dt / f.robust);
   e.fatigue = Math.min(1, e.fatigue + (dt / VEILLE) * ALLURES[al].effort * (0.8 + 0.55 * ro) * (1 + 0.35 * c.nuit) * (1 + Math.max(0, c.temp - 28) * 0.015));
 }
@@ -142,7 +146,7 @@ export function user(f, e, al, pr, si, ro, c, v, u, load, dt) {
 /** Avaries possibles : organe touché, signe perçu par l'équipage, et fréquence par heure selon la voiture, le chemin et le temps. */
 export const PANNES = [
   { id: 'surchauffe', organe: 'moteur', nom: 'Surchauffe du moteur', signe: 'La température du moteur grimpe', taux: (f, e, al, ro, si, c) => 0.034 * f.usMoteur ** 1.3 * ALLURES[al].effort ** 2 * (1 + Math.max(0, c.temp - 22) * 0.07) * (si === 0 ? 1.8 : 1) * (1 + 2.5 * e.dmg.refroid + 1.5 * e.dmg.moteur) / f.robust },
-  { id: 'boite', organe: 'transmission', nom: 'Boîte de vitesses qui claque', signe: 'La boîte de vitesses fait un bruit suspect', taux: (f, e, al, ro, si) => 0.026 * (f.kw / 260) * ALLURES[al].effort * (0.6 + ro) * (si === 0 ? 1.8 : 1) * (1 + 2.5 * e.dmg.transmission) / f.robust },
+  { id: 'boite', organe: 'transmission', nom: 'Transmission qui claque', signe: 'La transmission fait un bruit suspect', taux: (f, e, al, ro, si) => 0.026 * (f.kw / 260) * ALLURES[al].effort * (0.6 + ro) * (si === 0 ? 1.8 : 1) * (1 + 2.5 * e.dmg.transmission) / f.robust },
   { id: 'amortisseur', organe: 'suspension', nom: 'Amortisseur percé', signe: 'Un amortisseur a lâché, l’arrière rebondit', taux: (f, e, al, ro) => 0.3 * ro ** 1.7 * ALLURES[al].casse ** 3 / (f.travel ** 3 * f.robust) * (1 + 2 * e.dmg.suspension) },
   { id: 'fuite', organe: 'refroid', nom: 'Fuite de liquide', signe: 'Une pierre a touché le radiateur, il goutte', taux: (f, e, al, ro, si) => (si === 2 ? 0.15 : si === 1 ? 0.045 : 0.012) * ALLURES[al].effort / f.chocs ** 1.3 },
   { id: 'noye', organe: 'moteur', nom: 'Eau dans le moteur', signe: 'Le moteur a des ratés depuis le gué', taux: (f, e, al, ro, si, c) => TERRAIN.noyade * (c.eau || 0) },

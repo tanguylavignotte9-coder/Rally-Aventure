@@ -7,6 +7,7 @@ export const COURSE = {
   longueurKm: 1800,
   heureDepart: '18:00', // si config.json n'en donne pas
   dureeVisee: 24,       // h, ordre de grandeur annoncé aux joueurs
+  octets: 36,           // par voiture dans un instantané
   pas: 0.02,            // s entre deux calculs de la physique
   envois: 30,           // instantanés par seconde envoyés aux navigateurs
   alerteMin: 180,       // s qui doivent rester pour répondre : en dessous, prévenir le téléphone ne sert à rien

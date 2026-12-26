@@ -1,6 +1,7 @@
 // Tous les sons du jeu, calculés par le code : aucun fichier audio. Fonctions pures (tableaux d'échantillons), donc testables sans navigateur.
 // Une boucle se referme sans cassure : grains et filtres y tournent en rond.
 import { rng, clamp } from '../../shared/rng.js';
+import { VEHICULES } from '../../shared/catalog.js';
 
 export const TAUX = 32000; // échantillons par seconde
 const PI2 = Math.PI * 2;
@@ -35,14 +36,15 @@ const onde = (s, f, forme) => { const x = vide(s); let p = 0; for (let i = 0; i 
 const scie = (p) => 2 * p - 1, sinus = (p) => Math.sin(PI2 * p);
 
 // ---- Moteurs ----
-// allumages : angle de chaque cylindre sur un cycle de 720°, et rangée d'échappement. tuyaux : résonances de la ligne, en Hz.
+// allumages : angle de chaque cylindre sur un cycle de 720°, et rangée d'échappement. tuyaux : résonances de la ligne, en Hz. Ralenti, régime maximal et durée de coupure viennent du catalogue.
 const regulier = (n, rangs) => Array.from({ length: n }, (_, k) => [(k * 720) / n, rangs?.[k] ?? 0]);
 export const MOTEURS = {
-  fennec: { nom: 'trois cylindres turbo', ralenti: 1500, max: 8600, allumages: regulier(3), tuyaux: [[145, 3, 0.7], [420, 4, 1], [980, 3, 0.75], [2300, 2, 0.35]], durete: 1.5, variateur: true, turbo: 0.55 },
-  sirocco: { nom: 'six cylindres en V', ralenti: 1050, max: 7400, allumages: regulier(6, [0, 1, 0, 1, 0, 1]), tuyaux: [[110, 3, 0.8], [330, 4, 1], [760, 3, 0.7], [1750, 2, 0.4]], durete: 1.9, turbo: 0.35 },
-  atlas: { nom: 'cinq cylindres turbo', ralenti: 950, max: 7000, allumages: regulier(5), tuyaux: [[95, 3, 0.9], [265, 4, 1], [610, 3, 0.8], [1450, 2, 0.35]], durete: 1.7, turbo: 1 },
-  harmattan: { nom: 'V8', ralenti: 780, max: 6300, allumages: regulier(8, [0, 1, 0, 0, 1, 0, 1, 1]), tuyaux: [[72, 3, 1.1], [190, 3, 1], [470, 3, 0.7], [1200, 2, 0.3]], durete: 1.4, turbo: 0 },
+  fennec: { nom: 'trois cylindres turbo', allumages: regulier(3), tuyaux: [[145, 3, 0.7], [420, 4, 1], [980, 3, 0.75], [2300, 2, 0.35]], durete: 1.5, turbo: 0.55 },
+  sirocco: { nom: 'six cylindres en V', allumages: regulier(6, [0, 1, 0, 1, 0, 1]), tuyaux: [[110, 3, 0.8], [330, 4, 1], [760, 3, 0.7], [1750, 2, 0.4]], durete: 1.9, turbo: 0.35 },
+  atlas: { nom: 'cinq cylindres turbo', allumages: regulier(5), tuyaux: [[95, 3, 0.9], [265, 4, 1], [610, 3, 0.8], [1450, 2, 0.35]], durete: 1.7, turbo: 1 },
+  harmattan: { nom: 'V8', allumages: regulier(8, [0, 1, 0, 0, 1, 0, 1, 1]), tuyaux: [[72, 3, 1.1], [190, 3, 1], [470, 3, 0.7], [1200, 2, 0.3]], durete: 1.4, turbo: 0 },
 };
+for (const v of VEHICULES) Object.assign(MOTEURS[v.id], { ralenti: v.boite.ralenti, max: v.boite.max, coupure: v.boite.coupure });
 export const COUCHES = 5;
 /** Régime auquel chaque couche est enregistrée, du ralenti au maximum. */
 export const regimeCouche = (m, k) => m.ralenti * (m.max / m.ralenti) ** (k / (COUCHES - 1));

@@ -5,6 +5,7 @@ import { Voiture3D } from './voitures.js';
 import { Poussiere, FUMEE, Pluie, Traces } from './effets.js';
 import { STEP, reliefDanger, dangerEn } from '/shared/route.js';
 import { noise1, clamp, lerp } from '/shared/rng.js';
+import { COURSE } from '/shared/regles.js';
 import { meteo } from '/shared/weather.js';
 
 const PLANS = ['bord', 'heli', 'suivi', 'bord', 'drone', 'bord', 'capot', 'heli'];
@@ -39,7 +40,7 @@ export class Tele {
   // ---- Positions reçues du serveur ----
   recevoir(b) {
     const v = new DataView(b); if (v.getUint8(0) !== 1) return; const S = { T: v.getFloat64(1, true), re: performance.now() / 1000, c: new Map() }, n = v.getUint8(9);
-    for (let i = 0, o = 10; i < n; i++, o += 34) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, x: v.getInt32(o + 7, true) / 1000, z: v.getInt32(o + 11, true) / 1000, d: v.getInt16(o + 15, true) / 1000, psi: v.getInt16(o + 17, true) / 10000, v: v.getInt16(o + 19, true) / 100, volant: v.getInt16(o + 21, true) / 10000, comp: v.getInt16(o + 23, true) / 1000, ax: v.getInt16(o + 25, true) / 500, ay: v.getInt16(o + 27, true) / 500, gaz: v.getUint8(o + 29) / 255, frein: v.getUint8(o + 30) / 255, glisse: v.getUint8(o + 31) / 200, pou: v.getUint8(o + 32) / 255, cause: v.getUint8(o + 33) });
+    for (let i = 0, o = 10; i < n; i++, o += COURSE.octets) S.c.set(v.getUint8(o), { etat: v.getUint8(o + 1), fl: v.getUint8(o + 2), s: v.getUint32(o + 3, true) / 1000, x: v.getInt32(o + 7, true) / 1000, z: v.getInt32(o + 11, true) / 1000, d: v.getInt16(o + 15, true) / 1000, psi: v.getInt16(o + 17, true) / 10000, v: v.getInt16(o + 19, true) / 100, volant: v.getInt16(o + 21, true) / 10000, comp: v.getInt16(o + 23, true) / 1000, ax: v.getInt16(o + 25, true) / 500, ay: v.getInt16(o + 27, true) / 500, gaz: v.getUint8(o + 29) / 255, frein: v.getUint8(o + 30) / 255, glisse: v.getUint8(o + 31) / 200, pou: v.getUint8(o + 32) / 255, cause: v.getUint8(o + 33), rap: v.getUint8(o + 34), reg: v.getUint8(o + 35) / 255 });
     const d = this.snaps.at(-1); if (d && S.T <= d.T) return; this.snaps.push(S); if (this.snaps.length > 40) this.snaps.shift();
     // Horloge : décalage moyen entre le temps de la course et celui du navigateur, et irrégularité des arrivées
     const vit = this.app.meta?.vitesse || 1, off = S.T / vit - S.re; if (this.vitH !== vit || this.off === undefined || Math.abs(off - this.off) > 0.8) { this.vitH = vit; this.off = off; this.retardR = 0.03; }
@@ -54,7 +55,7 @@ export class Tele {
   /** État d'une voiture au temps t : courbe passant par les instantanés avec leur vitesse, sans cassure entre deux. */
   etatA(id, t) {
     const S = this.snaps; if (!S.length) return null; let i = S.length - 1; while (i > 0 && S[i - 1].T > t) i--; const B = S[i], A = S[Math.max(0, i - 1)], b = B.c.get(id), a = A.c.get(id); if (!a || !b) return null;
-    const h = B.T - A.T || 1, u = A === B ? 1 : clamp((t - A.T) / h, 0, 1 + 0.12 / h), o = { etat: b.etat, fl: b.fl, cause: b.cause }, L = ['v', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou', 'd', 's', 'comp'];
+    const h = B.T - A.T || 1, u = A === B ? 1 : clamp((t - A.T) / h, 0, 1 + 0.12 / h), o = { etat: b.etat, fl: b.fl, cause: b.cause, rap: b.rap }, L = ['reg', 'v', 'ax', 'ay', 'gaz', 'frein', 'glisse', 'pou', 'd', 's', 'comp'];
     for (const k of L) o[k] = a[k] + (b[k] - a[k]) * u;
     const P = S[i - 2], N = S[i + 1], p = P?.c.get(id), n = N?.c.get(id), saut = Math.hypot(b.x - a.x, b.z - a.z) > Math.max(a.v, b.v, 3) * h * 1.6 + 1, tour = (x) => x - Math.round(x / (2 * Math.PI)) * 2 * Math.PI;
     if (saut || h > 0.35 || u > 1) { o.psi = a.psi + tour(b.psi - a.psi) * u; o.volant = a.volant + (b.volant - a.volant) * u; if (h > 0.35) return this.poser(o); o.x = a.x + (b.x - a.x) * u; o.z = a.z + (b.z - a.z) * u; o.cap = a.v > 3 ? Math.atan2(b.z - a.z, b.x - a.x) : o.psi; return this.poser(o); }
@@ -115,7 +116,7 @@ export class Tele {
       if (app.meta.phase === 'fin') this.tR = S.T; L = new Map(); for (const id of S.c.keys()) { const q = this.etatA(id, this.tR); if (q) L.set(id, q); }
       const s = this.choisir(L, now); if (s !== this.sujet) { this.sujet = s; this.coupe = true; } p = L.get(this.sujet);
     }
-    if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0 }); }
+    if (!p) { this.survol = (this.survol + dt * 24) % (app.route.total - 500); this.sujet = null; p = this.poser({ s: this.survol, d: 0, v: 24, volant: 0, comp: 0.1, ax: 0, ay: 0, gaz: 0, frein: 0, glisse: 0, pou: 0, etat: 1, fl: 0, rap: 0, reg: 0 }); }
     const O = { x: p.x, y: p.y, z: p.z }, M = this.monde; const t = this.tR ?? 0, met = (this.m ??= {}); meteo(app.route, p.s, course ? app.meta.heureDepart + t / 3600 : 10, met); if (!course) { met.pluie = met.crue = 0; met.humide = 0; met.nuages *= 0.5; met.nuit = met.brume = met.sable = 0; }
     M.vie = { hum: met.humide, crue: met.crue, passees: course ? (s) => { let n = 0; for (const q of L.values()) if (q.s > s + 20 && q !== p) n++; return n; } : null }; M.maj(O.x, O.y, O.z, p.i, this.coupe); M.lumiere(met, dt);
     if (L) for (const [id, q] of L) {

@@ -7,7 +7,7 @@ import { fiche, SETUP_DEFAUT, coutSetup, nettoyerSetup, BUDGET } from '../shared
 import { estimer, planConseille } from '../shared/estimate.js';
 import * as M from '../shared/model.js';
 import { rng } from '../shared/rng.js';
-import { AVARIES, DEPARTS } from '../shared/regles.js';
+import { AVARIES, COURSE, DEPARTS } from '../shared/regles.js';
 import { Race } from '../server/race.js';
 
 const route = racingLine(buildRoute(7));
@@ -59,7 +59,7 @@ test('course serveur : inscription, départ avec 10 bots, consignes, classement 
   assert.equal(r.inscrire('Ana', { setup: SETUP_DEFAUT, plan: null, couleur: 'x', equipe: 'Team Ana' }), null); r.lancer(18); assert.equal(r.cars.length, 11); assert.match(r.inscrire('Bob', {}), /closes/);
   while (r.t < 700) { r.dette = 5; r.avancer(0); } assert.ok(r.cars.every((c) => c.s > 100));
   assert.equal(r.ordreJoueur('Ana', { type: 'allure', al: 4 }), null); assert.equal(r.detail('Ana').al, 4); assert.ok(r.ordreJoueur('Bob', { type: 'allure', al: 1 }));
-  const cl = r.classement(); assert.equal(cl[0].ecart, 0); for (let i = 1; i < cl.length; i++) assert.ok(cl[i].ecart >= cl[i - 1].ecart); assert.equal(r.instantane().length, 10 + 11 * 34);
+  const cl = r.classement(); assert.equal(cl[0].ecart, 0); for (let i = 1; i < cl.length; i++) assert.ok(cl[i].ecart >= cl[i - 1].ecart); assert.equal(r.instantane().length, 10 + 11 * COURSE.octets);
   assert.equal(r.detail('Bob'), null);
 });
 
@@ -317,8 +317,8 @@ test('fourchette et échelles : bornes cohérentes, crans complets, consignes pr
   for (const v of C.VEHICULES) for (const q of E.profil(fiche({ ...SETUP_DEFAUT, vehicule: v.id }))) assert.ok(q.note >= 1 && q.note <= 5);
 });
 
-test('son : boucles sans cassure ni saturation, moteurs au bon régime, boîte stable, copilote factuel', async () => {
-  const S = await import('../client/son/synthese.js'), { Transmission } = await import('../client/son/transmission.js'), { annonce } = await import('../client/son/copilote.js'), { VEHICULES } = await import('../shared/catalog.js'), { SURFACES } = await import('../shared/route.js');
+test('son : boucles sans cassure ni saturation, moteurs au bon régime, copilote factuel', async () => {
+  const S = await import('../client/son/synthese.js'), { annonce } = await import('../client/son/copilote.js'), { VEHICULES } = await import('../shared/catalog.js'), { SURFACES } = await import('../shared/route.js');
   const sain = (x, nom) => { let m = 0, s = 0; for (const v of x) { assert.ok(Number.isFinite(v), nom); m = Math.max(m, Math.abs(v)); s += v * v; } assert.ok(m <= 1 && Math.sqrt(s / x.length) > 0.05, `${nom} : crête ${m}`); };
   const ferme = (x, nom) => { let m = 0; for (let i = 1; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - x[i - 1])); assert.ok(Math.abs(x[0] - x.at(-1)) <= m, `${nom} claque à la reprise`); };
   for (const n of Object.keys(S.BOUCLES)) { const x = S.boucle(n); sain(x, n); ferme(x, n); }
@@ -326,7 +326,21 @@ test('son : boucles sans cassure ni saturation, moteurs au bon régime, boîte s
   for (const s of SURFACES) assert.ok(S.BOUCLES[s.id], `aucun bruit de pneu pour ${s.id}`);
   for (const v of VEHICULES) {
     const M = S.MOTEURS[v.id]; for (let k = 0; k < S.COUCHES; k++) { const { x, rpm } = S.moteur(v.id, k, k % 2 === 0); sain(x, v.id); ferme(x, v.id); assert.ok(Math.abs(rpm / S.regimeCouche(M, k) - 1) < 0.01); }
-    const T = new Transmission(M, v.vmax); let n = 0, r; for (let t = 0; t < 60; t += 1 / 30) { r = T.maj(1 / 30, { v: 21 + 0.4 * Math.sin(3 * t), gaz: 0.5 + 0.4 * Math.sin(2 * t) }); n += r.passe !== 0; assert.ok(r.rpm >= M.ralenti - 1 && r.rpm <= M.max + 1); } assert.ok(n < 8, `${v.id} hésite entre deux rapports : ${n}`);
+    assert.ok(M.ralenti < M.max && M.coupure === v.boite.coupure);
   }
   let dit = 0, nb = 0; for (let s = 0; s < 80e3; s += 20) { const a = annonce(route, s, 25, dit); if (!a) continue; nb++; assert.ok(a.jusqua > dit); dit = a.jusqua; assert.ok(!/\b(il faut|ralentis|freine|attaque|passe à)\b/i.test(a.txt), a.txt); } assert.ok(nb > 15);
+});
+
+test('boîte : rapports cohérents, pas d’hésitation, coupure et frein moteur réels, régime transmis', async () => {
+  const B = await import('../shared/boite.js'), { VEHICULES } = await import('../shared/catalog.js');
+  for (const v of VEHICULES) {
+    const f = fiche({ ...SETUP_DEFAUT, vehicule: v.id }), b = f.boite, V = b.vitesses; assert.ok(V.every((x, i) => !i || x > V[i - 1]) && V.at(-1) > f.vmax, v.id); assert.ok(b.ralenti < b.max);
+    // La boîte ne donne jamais plus que la puissance du moteur, ni un trou d'accélération
+    for (let x = 1; x < f.vmax; x++) { const m = Math.max(...V.map((_, k) => B.poussee(b, k, x))); assert.ok(m * x <= b.rendement + 1e-9, `${v.id} ${x}`); if (x > V[0]) assert.ok(m * x > 0.8 * b.rendement, `${v.id} creux à ${x} m/s`); }
+    for (const demande of [0, 0.4, 0.8, 1]) for (let x = 3; x < f.vmax; x += 0.5) { let k = 0; for (let n = 0; n < 8; n++) k = B.choisir(b, k, x, demande); assert.equal(B.choisir(b, k, x, demande), k); assert.equal(B.choisir(b, k, x + 0.2, demande) < k, false); const u = B.regime(b, k, x, demande); assert.ok(u > 0 && u <= 1.001, `${v.id} régime ${u}`); }
+    assert.ok(B.retenue(f, 0, 12) > B.retenue(f, V.length - 1, 12) * (b.variateur ? 0.99 : 1.5)); assert.ok(b.variateur || B.dureePassage(b, 0.6) > b.coupure);
+    const R = { route, t: 0, heureDepart: 11, cars: [], emit() {} }, c = new Car({ id: 0, nom: v.id, f, setup: { ...SETUP_DEFAUT, vehicule: v.id }, plan: M.planDefaut(route), rand: rng(5) }); c.placer(R, 20, 0); R.cars.push(c); c.prochAv = c.prochCrev = c.prochMal = 1e9;
+    let sens = 0, t = -9, k = 0, hesite = 0, coupe = 0; while (c.s < 12000 && R.t < 900) { c.step(R); R.t += DT; assert.ok(c.regime >= 0 && c.regime <= 1); if (c.coupe > 0 && c.gaz > 0.5) coupe++; if (c.k !== k) { const q = Math.sign(c.k - k); if (q !== sens && R.t - t < 1.2) hesite++; sens = q; t = R.t; k = c.k; } }
+    assert.ok(hesite <= 2, `${v.id} hésite : ${hesite}`); if (b.variateur) assert.equal(c.nbRapports, 0); else assert.ok(c.nbRapports > 10 && c.nbRapports < 120 && coupe > 0, `${v.id} ${c.nbRapports} changements`);
+  }
 });

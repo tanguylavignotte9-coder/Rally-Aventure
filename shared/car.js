@@ -4,6 +4,7 @@ import { STEP, rugosite, creux, eauGue, vGue, dangerEn, reliefDanger } from './r
 import { clamp, noise1 } from './rng.js';
 import { meteo, temps, humiditePrevue } from './weather.js';
 import * as M from './model.js';
+import { choisir, regime, poussee, retenue, dureePassage, PASSAGE } from './boite.js';
 import { parDefaut, repondreBot, rivauxProches, guetter, ordrePrepare, nomChoix, SUJETS } from './dilemmes.js';
 import { COURSE, INCIDENTS, CEDER, REPOS, ERREURS, TALUS, DILEMMES, TERRAIN, SERVICE, BOTS } from './regles.js';
 
@@ -20,6 +21,7 @@ export class Car {
     this.vx = 0; this.vy = 0; this.r = 0; this.delta = 0; this.ax = 0; this.ay = 0;
     this.y = 0; this.vyh = 0; this.hg = null; this.comp = 0.1; this.air = 0;
     this.gaz = 0; this.frein = 0; this.u = 0; this.glisse = 0;
+    this.k = 0; this.regime = 0; this.coupe = 0; this.tRapport = 0; this.appel = 0; this.nbRapports = 0; this.patine = 0; // boîte : rapport engagé (0 : première), régime, s de coupure restantes ; patine : part de la poussée que le sol ne prend pas ; appel : ce que le pilote demande au moteur, lissé
     this.pD = new Float32Array(NP); this.pK = new Float32Array(NP); this.cause = 0; this.prise = 5; this.tVoie = 0; this.aVoulu = 0; this.dvol = 0; this.Ya = 0; this.Yr = 0; this.appG = 0; this.qr = 0; this.qf = 0; this.pV = new Float32Array(NP); this.pI = 0; this.pH = 0; this.tr = null; this.voie = 0;
     this.c = { hum: 0, pluie: 0, nuit: 0, temp: 25, vis: 0, vent: 0, dir: 0, voile: 0, sable: 0, crue: 0, alt: 0, passees: 0 }; this.poussiere = 0;
     this.tPlan = 0; this.tCond = 0; this.bloque = null; this.tSuivi = 0; this.cede = 0;
@@ -38,14 +40,14 @@ export class Car {
     this.i = i; this.s = s; this.d = d; this.psi = r.TH[i];
     const u = s - i * STEP;
     this.x = r.X[i] + Math.cos(this.psi) * u - Math.sin(this.psi) * d; this.z = r.Z[i] + Math.sin(this.psi) * u + Math.cos(this.psi) * d;
-    this.vx = this.vy = this.r = this.delta = this.dvol = this.Ya = this.Yr = 0; this.hg = null; this.voie = 0; this.tPlan = 0; this.pH = 0; this.tr = null;
+    this.vx = this.vy = this.r = this.delta = this.dvol = this.Ya = this.Yr = 0; this.hg = null; this.voie = 0; this.tPlan = 0; this.pH = 0; this.tr = null; this.k = 0; this.coupe = 0;
   }
 
   // ---- Boucle principale ----
   step(R) {
     if (this.etat === 'attente') { if (R.t < this.tDepart) { if (this.ligne) this.avancerFile(R); return; } if (this.ligne) this.placer(R, this.ligne, 0); this.etat = 'course'; this.noter(R, 'prend le départ', 'depart'); }
     if (this.etat === 'fini') return;
-    if (this.etat === 'arret') { this.vx = this.vy = this.r = this.gaz = 0; this.frein = 1; this.tArret += DT; if (R.t >= this.finOp) this.repartir(R); return; }
+    if (this.etat === 'arret') { this.vx = this.vy = this.r = this.gaz = this.k = this.regime = this.coupe = this.appel = 0; this.frein = 1; this.tArret += DT; if (R.t >= this.finOp) this.repartir(R); return; }
     if ((this.tCond -= DT) <= 0) this.conditions(R);
     if ((this.tPlan -= DT) <= 0) { this.tPlan = 0.2; this.anticiper(R); this.planifier(R); }
     if (this.man) this.manoeuvrer(R); else { this.piloter(R); this.physique(R); }
@@ -423,6 +425,17 @@ export class Car {
     this.aVoulu += (a - this.aVoulu) * 0.12; // le pied a un peu d'inertie : pas de tremblement sur les pédales
   }
 
+  /** Le pilote choisit son rapport : il rétrograde en freinant, ne monte pas juste avant un virage et ne change pas en plein appui. */
+  changerRapport(R, v, appui) {
+    const b = this.f.boite, freine = this.gaz === 0 && v > 3; this.appel += ((freine ? Math.max(this.appel, PASSAGE.retro) : this.gaz * M.ALLURES[this.allure(R)].gaz) - this.appel) * DT * 1.2;
+    const dem = freine ? Math.max(this.appel, PASSAGE.retro) : this.appel; let n = 0; this.coupe = Math.max(0, this.coupe - DT);
+    if (!b.variateur && !this.coupe && !this.air && R.t - this.tRapport > PASSAGE.repos) {
+      const k = choisir(b, this.k, v, dem), rupteur = v / b.vitesses[this.k] > 0.985, monte = k > this.k;
+      if (k !== this.k && (rupteur || (appui < PASSAGE.appui && !(monte && (freine || this.lire(this.pV, this.s + PASSAGE.avance * v) < 0.96 * v))))) { this.k = k; this.tRapport = R.t; this.coupe = dureePassage(b, this.e.dmg.transmission, this.e.avarie && M.PANNES[this.e.avarie.k].id === 'boite'); this.nbRapports++; n = 1; }
+    }
+    const u = Math.min(1, regime(b, this.k, v, this.coupe ? 0 : this.gaz) * (1 + 0.3 * this.patine)); this.regime += (u - this.regime) * Math.min(1, DT / (b.variateur ? 0.25 : 0.05)); return n;
+  }
+
   // ---- Dynamique du véhicule ----
   /** Hauteur du sol sous la voiture, moyenne des deux essieux. */
   sol(R, hors) {
@@ -442,7 +455,7 @@ export class Car {
     const mu = M.adherence(f, this.e, si, pr, this.c) * (f.mot === 4 ? 0.95 : 0.6) * (this.aide > R.t ? 1.4 : 1), force = mu - M.roulement(this.e, si, pr, this.c.hum, 0.3) * (this.aide > R.t ? 0.5 : 1) - m.sens * route.GR[this.i] * Math.cos(ec);
     const gene = R.cars.some((o) => { if (o === this || o.etat === 'attente' || o.etat === 'fini') return false; const dx = o.x - this.x, dz = o.z - this.z, l = (dx * Math.cos(this.psi) + dz * Math.sin(this.psi)) * m.sens; return l > 0 && l < f.long + 2 && Math.abs(dz * Math.cos(this.psi) - dx * Math.sin(this.psi)) < 2.2; });
     const veut = gene ? 0 : m.sens * 2.2, dv = clamp(veut - this.vx, -2 * DT, 2 * DT); if (force > 0.01 || Math.abs(this.vx + dv) < Math.abs(this.vx)) this.vx += dv; else this.vx *= 1 - DT;
-    this.r = (this.vx * Math.tan(this.delta)) / f.L; this.vy = this.Ya = this.Yr = this.dvol = 0; this.ax = this.ay = this.glisse = this.aVoulu = 0; this.gaz = Math.abs(this.vx) < 2 ? 0.35 : 0.15; this.frein = 0;
+    this.r = (this.vx * Math.tan(this.delta)) / f.L; this.vy = this.Ya = this.Yr = this.dvol = 0; this.ax = this.ay = this.glisse = this.aVoulu = 0; this.gaz = Math.abs(this.vx) < 2 ? 0.35 : 0.15; this.frein = 0; this.k = 0; this.coupe = 0; this.regime = regime(f.boite, 0, this.vx, this.gaz);
     this.psi += this.r * DT; this.x += this.vx * Math.cos(this.psi) * DT; this.z += this.vx * Math.sin(this.psi) * DT; m.l += Math.abs(this.vx) * DT;
     this.hg = this.y = this.sol(R, false); this.vyh = 0; this.comp = 0.103; this.tBloque = 0;
     // Bout de course : assez reculé, ou plus de place dans ce sens
@@ -480,11 +493,13 @@ export class Car {
    
     let F = m * this.aVoulu + (av > 0.3 ? rr * m * G + air : 0) - pente, Ff = 0, Fr = 0, load = 0;
     if (F > 0) {
-      const lim = (Pm * M.ALLURES[this.aide > R.t ? 4 : al].gaz) / Math.max(vx, 5); F = Math.min(F, lim);
-      if (e.fuel <= 0) F = 0;
+      const lim = Pm * M.ALLURES[this.aide > R.t ? 4 : al].gaz * poussee(f.boite, this.k, vx); this.gaz = clamp(F / Math.max(lim, 1), 0, 1); F = Math.min(F, lim);
+      if (e.fuel <= 0 || this.coupe > 0) F = 0;
       if (f.mot === 4) { Ff = Math.min(F * 0.48, mu * Nf * 0.93 * dispo); Fr = Math.min(F * 0.52, mu * Nr * 0.9 * dispo); } else Fr = Math.min(F, mu * Nr * 0.92 * dispo);
-      load = clamp(((Ff + Fr) * Math.max(vx, 5)) / Pm, 0, 1); this.gaz = clamp(F / lim, 0, 1); this.frein = 0;
-    } else { const q = Math.max(F, -mu * Fz * 0.92); const partAv = clamp(Nf / (Nf + Nr + 1) + 0.08, 0.45, 0.75); Ff = Math.max(q * partAv, -mu * Nf * 0.93 * dispo); Fr = Math.max(q * (1 - partAv), -mu * Nr * 0.8 * dispo); if (vx < 0.4) Ff = Fr = 0; this.gaz = 0; this.frein = clamp((-q / m - 0.8) / 4.2, 0, 1); } // jusqu'à 0,8 m/s², lever le pied suffit
+      load = clamp(((Ff + Fr) * Math.max(vx, 5)) / Pm, 0, 1); this.patine = F > 0 ? 1 - (Ff + Fr) / F : 0; this.frein = 0;
+    } else { const q = Math.max(F, -mu * Fz * 0.92); const partAv = clamp(Nf / (Nf + Nr + 1) + 0.08, 0.45, 0.75), mot = this.coupe > 0 ? 0 : Math.min(-q, retenue(f, this.k, vx)), fr = q + mot; // le moteur retient d'abord, par les roues motrices ; les freins font le reste
+      Ff = Math.max(fr * partAv - (f.mot === 4 ? 0.48 * mot : 0), -mu * Nf * 0.93 * dispo); Fr = Math.max(fr * (1 - partAv) - (f.mot === 4 ? 0.52 : 1) * mot, -mu * Nr * 0.8 * dispo); if (vx < 0.4) Ff = Fr = 0; this.gaz = this.patine = 0; this.frein = clamp((-fr / m - 0.1) / 4.5, 0, 1); }
+    const passages = this.changerRapport(R, vx, lat);
 
     let Fx, Fy = 0, u1 = 0;
     if (vx > 3.5) {
@@ -507,7 +522,7 @@ export class Car {
     const cp = Math.cos(this.psi), sp = Math.sin(this.psi);
     this.x += (this.vx * cp - this.vy * sp) * DT; this.z += (this.vx * sp + this.vy * cp) * DT;
     this.u += (Math.min(u1, 1) - this.u) * 0.1;
-    M.user(f, e, al, pr, si, ro, c, this.vx, this.u, load, DT);
+    M.user(f, e, al, pr, si, ro, c, this.vx, this.u, load, DT, this.regime, passages);
     const dCrev = M.risqueCrevaison(e, al, pr, si, ro, this.vx) * this.vx * DT; this.cumCrev += dCrev; if (!e.creve) this.attendu.crevaison += dCrev;
     this.poussiere = clamp(({ 0: 0.7, 1: 1, 2: 0.35, 3: 0.9, 4: 0.55, 5: 0.04 })[si] * (1 - c.hum * 1.2), 0, 1) * clamp(this.vx / 18, 0, 1);
     if (this.vx > this.vmaxVue) this.vmaxVue = this.vx;

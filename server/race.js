@@ -3,6 +3,7 @@ import { buildRoute, racingLine, empreinte, LIGNE_DEPART } from '../shared/route
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
 import { equipeBot, animer, NOMS_BOTS, COULEURS } from '../shared/bots.js';
+import { MARCHE_ARRIERE } from '../shared/boite.js';
 import { fiche, nettoyerSetup, coutSetup, BUDGET } from '../shared/catalog.js';
 import { nettoyerPlan, PANNES } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
@@ -154,9 +155,9 @@ export class Race {
     return null;
   }
 
-  /** Instantané binaire, 34 octets par voiture : position et cap exacts dans le monde, tels que la physique les calcule. */
+  /** Instantané binaire, OCTETS par voiture : position et cap exacts dans le monde, tels que la physique les calcule. */
   instantane() {
-    const n = this.cars.length, b = Buffer.alloc(10 + n * 34); let o = 10;
+    const n = this.cars.length, b = Buffer.alloc(10 + n * COURSE.octets); let o = 10;
     b.writeUInt8(1, 0); b.writeDoubleLE(this.t, 1); b.writeUInt8(n, 9);
     const u8 = (v) => clamp(Math.round(v), 0, 255), i16 = (v) => clamp(Math.round(v), -32767, 32767), tour = 2 * Math.PI;
     for (const c of this.cars) {
@@ -165,7 +166,8 @@ export class Race {
       b.writeInt16LE(i16((c.psi - Math.round(c.psi / tour) * tour) * 10000), o + 17); b.writeInt16LE(i16(c.vx * 100), o + 19); b.writeInt16LE(i16(c.delta * 10000), o + 21); b.writeInt16LE(i16(c.comp * 1000), o + 23);
       b.writeInt16LE(i16(c.ax * 500), o + 25); b.writeInt16LE(i16(c.ay * 500), o + 27);
       b.writeUInt8(u8(c.gaz * 255), o + 29); b.writeUInt8(u8(c.frein * 255), o + 30); b.writeUInt8(u8(c.glisse * 200), o + 31); b.writeUInt8(u8(c.poussiere * 255), o + 32); b.writeUInt8(c.etat === 'course' ? c.cause : 0, o + 33);
-      o += 34;
+      b.writeUInt8(c.etat !== 'course' ? 0 : c.man?.sens < 0 ? MARCHE_ARRIERE : c.k + 1, o + 34); b.writeUInt8(u8(c.regime * 255), o + 35);
+      o += COURSE.octets;
     }
     return b;
   }

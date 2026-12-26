@@ -1,7 +1,6 @@
 // Mixage du jeu : voitures, décor et signaux. Il écoute la scène 3D (`scene`, à chaque image) et l'interface (`signal`).
 // Il ne fait entendre que ce que tout le monde peut voir : jamais une information cachée.
 import { TAUX, VREF, MOTEURS, COUCHES, moteur, boucle, bref, echo } from './synthese.js';
-import { Transmission } from './transmission.js';
 import { VEHICULES } from '../../shared/catalog.js';
 import { BIOMES, SURFACES } from '../../shared/route.js';
 import { clamp, lerp } from '../../shared/rng.js';
@@ -108,7 +107,7 @@ export class Son {
 /** Tout ce qu'on entend d'une voiture. */
 class Voix {
   constructor(S, c) {
-    const A = (this.a = S.a); this.S = S; const id = VEHICULES.find((v) => v.nom === c.modele)?.id ?? 'atlas', M = (this.m = MOTEURS[id]); this.boite = new Transmission(M, VEHICULES.find((v) => v.id === id).vmax); this.sources = []; this.accord = 1 + 0.022 * Math.sin(c.id * 2.4); // deux moteurs ne tournent jamais à l'unisson
+    const A = (this.a = S.a); this.S = S; const id = VEHICULES.find((v) => v.nom === c.modele)?.id ?? 'atlas', M = (this.m = MOTEURS[id]); this.rap = 0; this.sources = []; this.accord = 1 + 0.022 * Math.sin(c.id * 2.4); // deux moteurs ne tournent jamais à l'unisson
     const g = (v, vers) => { const x = A.createGain(); x.gain.value = v; x.connect(vers); return x; };
     this.pan = A.createStereoPanner(); this.pan.connect(S.bus.voitures); this.clair = A.createBiquadFilter(); this.clair.type = 'lowpass'; this.clair.Q.value = 0.3; this.clair.frequency.value = 300; this.clair.connect(this.pan); this.tout = g(0, this.clair);
     // Moteur : une couche par régime, chacune en charge et pied levé, qui restent en phase
@@ -125,15 +124,15 @@ class Voix {
     V(this.tout.gain, p.g * (sujet ? 1 : 0.8), tcp); V(this.pan.pan, p.pan, tcp);
     // L'échappement est à l'arrière : la voiture sonne plus claire quand elle s'éloigne que quand elle arrive
     const cap = -(Math.cos(q.psi) * c.o.x + Math.sin(q.psi) * c.o.z) / Math.max(p.d, 1); V(this.clair.frequency, clamp(p.clair * (micro.bord ? 0.75 : 0.8 - 0.3 * cap), 250, 18000), tcp);
-    const place = (g, extra = {}) => ({ g: g * p.g, pan: p.pan, clair: p.clair, ...extra }), n = this.boite.maj(dt, { v, gaz: roule ? q.gaz : 0, frein: q.frein, glisse: q.glisse, air: !!(q.fl & 4) }), M = this.m, u = n.rpm / M.max;
+    const place = (g, extra = {}) => ({ g: g * p.g, pan: p.pan, clair: p.clair, ...extra }), M = this.m, rpm = clamp(q.reg * M.max, M.ralenti, M.max), u = rpm / M.max, passe = roule && q.rap && this.rap && q.rap !== this.rap; this.rap = q.rap; if (passe) this.coupe = M.coupure; this.coupe = Math.max(0, (this.coupe ?? 0) - dt); // rapport et régime viennent de la physique
     if (this.etat !== q.etat) { if (q.etat === 1 && this.etat === 2 && lent) X.jouer('demarreur', place(0.4)); this.etat = q.etat; }
     // Couches du moteur : fondu entre les deux régimes voisins, et entre pied levé et pleine charge
-    const x = (Math.log(n.rpm / M.ralenti) / Math.log(M.max / M.ralenti)) * (COUCHES - 1), ch = clamp(n.charge * 1.15, 0, 1); this.ch = (this.ch ?? 0) + (ch - (this.ch ?? 0)) * (1 - Math.exp(-dt / 0.045));
-    for (const k of this.couches) { V(k.s.playbackRate, (n.rpm / k.rpm) * dop * this.accord, 0.03); V(k.g, Math.max(0, 1 - Math.abs(x - k.k)) * (k.ch ? this.ch : 1 - this.ch), 0.03); }
+    const x = (Math.log(rpm / M.ralenti) / Math.log(M.max / M.ralenti)) * (COUCHES - 1), ch = roule ? clamp((this.coupe ? 0.1 : q.gaz) * 1.15, 0, 1) : 0; this.ch = (this.ch ?? 0) + (ch - (this.ch ?? 0)) * (1 - Math.exp(-dt / 0.045));
+    for (const k of this.couches) { V(k.s.playbackRate, (rpm / k.rpm) * dop * this.accord, 0.03); V(k.g, Math.max(0, 1 - Math.abs(x - k.k)) * (k.ch ? this.ch : 1 - this.ch), 0.03); }
     V(this.moteur.gain, tourne ? (0.34 + 0.36 * u) * (0.55 + 0.45 * this.ch) * (micro.bord ? 1.1 : 1) : 0, tourne ? 0.05 : 0.25);
     // Moteur abîmé (fumée visible) : il a des ratés
     const fum = (q.fl >> 3) & 3; if (fum > 1 && tourne && Math.random() < dt * (fum - 1) * 4) { const t = this.a.currentTime, d = 0.04 + 0.07 * Math.random(); this.rate.gain.setTargetAtTime(0.25, t, 0.004); this.rate.gain.setTargetAtTime(1, t + d, 0.006); if (Math.random() < 0.3) X.jouer('petarade', place(0.3, { taux: 0.8 })); }
-    if (n.passe && p.d < 60) X.jouer('crabot', place(sujet ? 0.16 : 0.08, { taux: 0.9 + 0.2 * Math.random() }));
+    if (passe && p.d < 60) X.jouer('crabot', place(sujet ? 0.16 : 0.08, { taux: 0.9 + 0.2 * Math.random() }));
     // Pied levé à haut régime : pétarades, et décharge du turbo
     if (roule) { this.pre += ((M.turbo * u * q.gaz) - this.pre) * (1 - Math.exp(-dt / (q.gaz * u > this.pre ? 0.45 : 0.12))); this.levee = q.gaz < 0.12 ? this.levee + dt : 0; if (this.levee > 0 && this.levee <= dt * 1.5) { if (this.haut > 0.35) X.jouer('decharge', place(0.22 * this.haut, {})); if (u > 0.62) for (let i = 0, nb = Math.floor(Math.random() * 4); i < nb; i++) X.jouer('petarade', place(0.16 + 0.2 * Math.random(), { taux: 0.9 + 0.3 * Math.random(), apres: 0.06 + 0.11 * i })); } this.haut = q.gaz > 0.3 ? this.pre : (this.haut ?? 0) * 0.8; }
     this.detail(sujet && p.d < 40); if (this.engr && sujet) { V(this.engr.s.playbackRate, Math.max(0.05, (v / 18) * dop), 0.05); V(this.engr.g, roule ? (micro.bord ? 0.05 : 0.018) * Math.min(1, v / 14) * (0.5 + 0.5 * this.ch) : 0, 0.08); V(this.turb.s.playbackRate, (0.7 + 1.5 * this.pre) * dop, 0.08); V(this.turb.g, roule ? 0.035 * this.pre ** 1.5 : 0, 0.08); }

@@ -4,15 +4,21 @@ import { RESERVE } from './regles.js';
 
 export const BUDGET = 640;
 
+// boite : vitesses atteintes au régime maximal de chaque rapport (m/s ; variateur : démultiplication la plus courte, puis la plus longue) ; coupure (s) à chaque passage ;
+// ralenti et max en tr/min ; pic : régime de puissance maximale ; forme : plus elle est basse, plus le moteur est souple
 export const VEHICULES = [
   { id: 'fennec', nom: 'Fennec', type: 'SSV léger', cout: 270, kw: 158, masse: 1010, cda: 1.15, vmax: 39, mot: 4, emp: 2.35, travel: 1.09, res: 130, conso: 0.96, robust: 0.9, larg: 1.75,
-    desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide'] },
+    boite: { nom: 'Variateur à courroie', variateur: true, vitesses: [8, 42], coupure: 0, ralenti: 1500, max: 8600, pic: 0.86, forme: 1.5, rendement: 0.9 },
+    desc: 'Petit, agile et sobre. Vif dans les virages et léger sur le sable, mais vite plafonné en ligne droite.', plus: ['Agile en montagne et en forêt', 'Consomme peu', 'Laisse du budget'], moins: ['Vitesse de pointe', 'Moins solide', 'Courroie sensible à la chaleur'] },
   { id: 'sirocco', nom: 'Sirocco', type: 'Buggy 2 roues motrices', cout: 370, kw: 243, masse: 1460, cda: 1.35, vmax: 49, mot: 2, emp: 2.9, travel: 1.13, res: 225, conso: 1.04, robust: 1, larg: 2.05,
-    desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses'], moins: ['Motricité en côte, sable et boue'] },
+    boite: { nom: 'Boîte séquentielle', vitesses: [14.5, 21, 28, 35.5, 43, 51.5], coupure: 0.1, ralenti: 1050, max: 7400, pic: 0.9, forme: 1.5, rendement: 1 },
+    desc: 'Grands débattements et grosse vitesse de pointe. Souffre dès que ça grimpe ou que ça glisse.', plus: ['Rapide en ligne droite', 'Avale les bosses', 'Change de rapport très vite'], moins: ['Motricité en côte, sable et boue'] },
   { id: 'atlas', nom: 'Atlas', type: 'Proto 4x4', cout: 360, kw: 284, masse: 1660, cda: 1.3, vmax: 47, mot: 4, emp: 2.8, travel: 1.02, res: 250, conso: 1.08, robust: 1.08, larg: 2.0,
+    boite: { nom: 'Boîte séquentielle', vitesses: [12.5, 18.5, 25.5, 33, 41, 49.5], coupure: 0.13, ralenti: 950, max: 7000, pic: 0.84, forme: 1.6, rendement: 1 },
     desc: 'Le choix polyvalent : à l’aise partout, sans point faible. Idéal pour débuter.', plus: ['Polyvalent', 'Bonne motricité'], moins: ['Aucun domaine où il domine'] },
   { id: 'harmattan', nom: 'Harmattan', type: 'Pick-up V8', cout: 390, kw: 312, masse: 1880, cda: 1.45, vmax: 47, mot: 4, emp: 3.0, travel: 1.01, res: 320, conso: 1.2, robust: 1.28, larg: 2.1,
-    desc: 'Puissant et increvable, mais lourd et gourmand. Fait pour attaquer longtemps.', plus: ['Puissance', 'Très robuste'], moins: ['Lourd dans les virages', 'Consommation'] },
+    boite: { nom: 'Boîte manuelle renforcée', vitesses: [13, 20.5, 29.5, 39.5, 50], coupure: 0.24, ralenti: 780, max: 6300, pic: 0.82, forme: 1.15, rendement: 1 },
+    desc: 'Puissant et increvable, mais lourd et gourmand. Fait pour attaquer longtemps.', plus: ['Puissance', 'Très robuste', 'Moteur souple'], moins: ['Lourd dans les virages', 'Consommation', 'Changements de rapport lents'] },
 ];
 
 // Les descriptions ne contiennent aucun chiffre : `effets` les écrit à partir des vraies valeurs.
@@ -87,7 +93,7 @@ export function fiche(setup) {
   for (const k of CLES_OPTIONS) o[k] = find(OPTIONS[k].choix, setup[k]);
   const masse = v.masse + 170 + (o.suspension.kg ?? 0) + o.protection.kg + o.reservoir.kg + o.pieces.kg + setup.secours * RESERVE.secoursKg;
   return {
-    v, type: v.id, kw: v.kw * o.moteur.kw, masse, appui: (1950 / masse) ** 0.06, // une voiture lourde demande plus à ses pneus en virage
+    v, type: v.id, boite: v.boite, kw: v.kw * o.moteur.kw, masse, appui: (1950 / masse) ** 0.06, // une voiture lourde demande plus à ses pneus en virage
     cda: v.cda, vmax: v.vmax, mot: v.mot, L: v.emp, a: v.emp * (v.mot === 2 ? 0.56 : 0.5), h: 0.72, larg: v.larg, long: v.emp + 1.35,
     travel: v.travel * o.suspension.travel, grip: o.suspension.grip,
     res: Math.round(v.res * o.reservoir.res), conso: v.conso * o.moteur.conso,

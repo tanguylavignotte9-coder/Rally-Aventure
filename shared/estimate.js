@@ -3,6 +3,7 @@
 import { STEP, racingLine, SECTEURS_PAR_ETAPE, creux, dangerEn, eauGue, vGue } from './route.js';
 import { meteo, prevision, humiditePrevue } from './weather.js';
 import * as M from './model.js';
+import { choisir, regime, poussee, dureePassage, PASSAGE } from './boite.js';
 import { clamp } from './rng.js';
 import { INCIDENTS, TALUS, PRUDENCE, FOURCHETTE, AVARIES, TRACES, TERRAIN, SERVICE } from './regles.js';
 
@@ -20,7 +21,7 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
   if (!etat) e.pr = plan.secteurs[0].pr;
   const { KL, SF, GR, KV, TH, N } = route, st = 2, ds = st * STEP;
   const secteurs = [], arrets = [], alertes = [], reglages = [];
-  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, pressions = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
+  let t = t0, doute = 0, v = s0 > 0 ? 15 : 0, rap = 0, demande = 0, crevaisons = 0, pannes = 0, erreurs = 0, sorties = 0, avaries = 0, pressions = 0, iv = 0, roues = 0; // roues : crevaisons attendues depuis le dernier stock refait
   const VL = new Float32Array(Math.ceil(route.secteurs[0].s1 / ds) + 4), RO = new Float32Array(VL.length * st + 2), c = { passees, pas: plan.regles.crue !== 'foncer' }, now = maintenant ?? heureDepart;
   // Comme en course : au seuil d'urgence, l'équipage répare au bord du chemin
   const seuil = Math.min(0.985, Math.max(0.6, plan.regles.urgence / 100));
@@ -60,16 +61,17 @@ export function estimer(route, f, setup, plan, { heureDepart = 9, s0 = 0, t0 = 0
       const muB = 0.55 * (A.grip / 0.77) * G;
       for (let i = i1 - i0 - 1; i >= 0; i--) { const w = Math.sqrt(VL[i + 1] ** 2 + 2 * muB * M.adherence(f, e, SF[(i0 + i) * st], pr, c) * ds); if (w < VL[i]) VL[i] = w; }
       const pr0 = M.risqueSortie(f, e, al, c), pv = pr0 * PART_SORTIE, vs = Math.exp(M.marge(f, e, al) / 2); let elan = v; risque += pr0 / blocs;
-      const W = M.masse(f, e), Pm = M.puissance(f, e, c); for (let i = i0; i < i1; i++) {
+      const W = M.masse(f, e), Pm = M.puissance(f, e, c), B = f.boite, coup = dureePassage(B, e.dmg.transmission, e.avarie && M.PANNES[e.avarie.k].id === 'boite'); for (let i = i0; i < i1; i++) {
         const j = i * st, si = SF[j], mu = M.adherence(f, e, si, pr, c), ro = RO[j - O], rr = M.roulement(e, si, pr, c.hum, ro) + (route.DG[j] ? eauGue(route, j, c) : 0);
-        const P = Pm * A.gaz, res = W * G * (rr + GR[j]) + M.trainee(f, v, M.ventFace(c, TH[j]));
-        const Fmax = Math.min(P / Math.max(v, 4), mu * W * G * (f.mot === 4 ? 0.95 : 0.55));
+        const k0 = rap; rap = choisir(B, rap, v, demande); const passe = rap !== k0 ? 1 : 0;
+        const res = W * G * (rr + GR[j]) + M.trainee(f, v, M.ventFace(c, TH[j]));
+        const Fmax = Math.min(Pm * A.gaz * poussee(B, rap, v) * (passe ? Math.max(0, 1 - (coup * v) / ds) : 1), mu * W * G * (f.mot === 4 ? 0.95 : 0.55));
         const cible = VL[i - i0 + 1];
         let F = Fmax, v2 = v * v + (2 * ds * (F - res)) / W;
         if (v2 > cible * cible) { v2 = cible * cible; F = clamp((W * (v2 - v * v)) / (2 * ds) + res, 0, Fmax); }
-        const vn = Math.sqrt(Math.max(v2, 4)), vm = (v + vn) / 2, dt = ds / vm, load = clamp((F * vm) / Pm, 0, 1);
+        const vn = Math.sqrt(Math.max(v2, 4)), vm = (v + vn) / 2, dt = ds / vm, load = clamp((F * vm) / Pm, 0, 1), gaz = vn < v - 0.05 ? PASSAGE.retro : (A.gaz * F) / (Fmax + 1); demande += (gaz - demande) * Math.min(1, 1.2 * dt);
         const lat = (vm * vm * Math.abs(KL[j])) / (mu * G), u = clamp(Math.hypot(lat, F / (mu * W * G)), 0, 1);
-        M.user(f, e, al, pr, si, ro, c, vm, u, load, dt);
+        M.user(f, e, al, pr, si, ro, c, vm, u, load, dt, regime(B, rap, vm, F / (Fmax + 1)), passe);
         if (route.DG[j] && c.crue > 0 && dangerEn(route, j).forme === 'gue') av += (AVARIES.frequence * TERRAIN.noyade * M.noyade(c.crue, vm) * dt) / 3600;
         pc += M.risqueCrevaison(e, al, pr, si, ro, vm) * ds;
         if (e.fuel <= 0) { e.fuel = INCIDENTS.panne.litres; t += INCIDENTS.panne.base; pannes++; alertes.push({ type: 'seche', i: q.i }); }
