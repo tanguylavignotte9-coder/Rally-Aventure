@@ -10,6 +10,7 @@ import { vueWiki } from '/ui/wiki.js';
 import { enAttente } from '/ui/dilemmes.js';
 import { dialogueAlertes, reprendreAlertes } from '/ui/alertes.js';
 import { installerSon } from '/ui/son.js';
+import { preparerImage } from '/ui/image.js';
 import { montrerRetour } from '/ui/retour.js';
 
 export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0, nonLus: 0 };
@@ -21,7 +22,7 @@ app.heureCourse = () => app.meta.heureDepart + (app.T || 0) / 3600;
 /** Heure de départ utilisée pour les estimations : la vraie, ou celle qui est programmée. */
 app.heureDepart = () => { if (app.meta.phase !== 'inscription') return app.meta.heureDepart; const d = new Date(app.meta.departPrevu); return d.getHours() + d.getMinutes() / 60; };
 
-installerSon(app);
+installerSon(app); preparerImage(app);
 app.reglerAlertes = () => dialogueAlertes(app);
 /** Dit au serveur si le jeu est sous les yeux du joueur : c'est ce qui décide des alertes et du résumé au retour. */
 const visible = () => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify({ t: 'visible', oui: !document.hidden })); };
@@ -115,7 +116,7 @@ $('compte').onclick = () => {
   const d = $('dialogue'), m = app.meta; if (!m?.moi) return;
   const local = (t) => new Date(t - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
   const adm = (o) => app.envoyer({ t: 'admin', ...o }), code = h('input', { type: 'password', placeholder: 'Code organisateur', 'aria-label': 'Code organisateur' }), date = h('input', { type: 'datetime-local', value: local(m.departPrevu || Date.now()), 'aria-label': 'Date de départ' });
-  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes'), ' ', h('button', { onclick: app.dialogueSon }, 'Son')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
+  d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes'), ' ', h('button', { onclick: app.dialogueSon }, 'Son'), ' ', h('button', { onclick: app.dialogueImage }, 'Image')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
     ...(m.admin ? [
       ...(m.phase === 'inscription' ? [h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant')))] : []),
       h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...COURSE.vitesses.map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),

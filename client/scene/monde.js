@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger, dangerEn, creux } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
+import { eclairer, U } from './eclairage.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
 
@@ -13,6 +14,8 @@ const COUL_ROUTE = ['#dcae6c', '#b9a585', '#a08672', '#b26f49', '#ddd2ba', '#626
 /** Profil de l'accotement : hauteur par rapport à la route, à e mètres du bord. */
 const talus = (e) => (e < 0.9 ? 0.133 * e : e < 2.1 ? 0.12 + (e - 0.9) * 0.067 : 0.2 - (e - 2.1) * 0.306);
 const BATI = new Set(['maison', 'kasbah', 'chalet', 'grange', 'silo', 'cabane', 'case', 'camion', 'tenteNomade', 'ruine', 'eolienne', 'tasBois', 'epave']);
+/** Posés à plat sur la pente, et non dressés. */
+const COUCHES = new Set(['souche', 'dalles', 'rocher', 'os', 'cailloux', 'pierre']), HAUT = new T.Vector3(0, 1, 0), vN = new T.Vector3(), qN = new T.Quaternion(), aN = new T.Color();
 const TUILE = 320, RAYON = 1500, LOIN = 2560, RLOIN = 15000;
 
 function textureChemin(goudron) {
@@ -34,16 +37,16 @@ export class Monde {
     const grain = toile(256, 256, (x) => { const im = x.createImageData(256, 256); for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) { const k = (j * 256 + i) * 4, per = (f, s) => { const a = i / f, b = j / f, n = 256 / f, w = (q) => ((q % n) + n) % n, ia = Math.floor(a), ib = Math.floor(b), fa = a - ia, fb = b - ib; return lerp(lerp(hash2(w(ia), w(ib), s), hash2(w(ia + 1), w(ib), s), fa), lerp(hash2(w(ia), w(ib + 1), s), hash2(w(ia + 1), w(ib + 1), s), fa), fb); }; const v = 178 + 34 * per(32, 1) + 22 * per(8, 2) + 26 * hash2(i, j, 3) - (hash2(i >> 1, j >> 1, 8) > 0.985 ? 60 : 0); im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255; } x.putImageData(im, 0, 0); }); grain.wrapS = grain.wrapT = T.RepeatWrapping;
     this.mSol = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, map: grain }); this.mSol.color.setScalar(1.45);
     this.mLoin = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    this.mLoin.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(position,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(length(vMonde.xz)<1180.) discard;'); };
+    this.mLoin.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(position,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(length(vMonde.xz)<1180.) discard;'); }; eclairer(this.mLoin);
     // Deux échelles de grain superposées : pas de motif répété visible de haut
     this.mBas = this.mSol.clone(); Object.assign(this.mBas, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const m of [this.mSol, this.mBas]) {
       if (!qualite.mobile) { m.bumpMap = grain; m.bumpScale = 0.7; }
-      m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec3 g1=texture2D(map,vMapUv).rgb,g2=texture2D(map,vMapUv.yx*.175+.37).rgb;diffuseColor.rgb*=mix(g1,g2,.45)*(.72+.42*g2.r);'); };
+      m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec3 g1=texture2D(map,vMapUv).rgb,g2=texture2D(map,vMapUv.yx*.175+.37).rgb;diffuseColor.rgb*=mix(g1,g2,.45)*(.72+.42*g2.r);'); }; eclairer(m);
     }
-    this.mRoute = [false, true].map((g) => { const map = textureChemin(g); return new T.MeshStandardMaterial({ vertexColors: true, map, bumpMap: qualite.mobile ? null : map, bumpScale: g ? 0.4 : 1.5, roughness: g ? 0.88 : 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); });
-    this.mObst = new T.MeshStandardMaterial({ vertexColors: true, map: this.mRoute[0].map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    this.mPierre = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    this.mRoute = [false, true].map((g) => { const map = textureChemin(g); const m = new T.MeshStandardMaterial({ vertexColors: true, map, bumpMap: qualite.mobile ? null : map, bumpScale: g ? 0.4 : 1.5, roughness: g ? 0.88 : 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); if (g) m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nfloat blanc=smoothstep(.88,1.,texture2D(map,vMapUv).r);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.77,.73),blanc*.9);'); }; return eclairer(m); });
+    this.mObst = new T.MeshStandardMaterial({ vertexColors: true, map: this.mRoute[0].map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); eclairer(this.mObst);
+    this.mPierre = eclairer(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
     this.uV = { temps: { value: 0 }, vent: { value: 0.4 }, phase: { value: 0 } };
     this.planter();
     this.ciel(); this.objets();
@@ -87,9 +90,9 @@ export class Monde {
   // ---- Végétation : version détaillée près de la caméra, simplifiée au loin, petits détails au bord de la route ----
   planter() {
     const m = this.q.mobile, F = nature(); this.decor = {}; this.portee = m ? { pres: 60, petit: 60, loin: 620 } : { pres: 135, petit: 125, loin: 1050 };
-    const mat = (vent, plat) => { const x = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: plat ? T.DoubleSide : T.FrontSide }); if (vent) { x.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uV); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float temps,vent,phase;').replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph=phase+instanceMatrix[3].x*.21+instanceMatrix[3].z*.17;float ba=(sin(temps*1.6+ph)+.45*sin(temps*3.9+ph*2.3)+.6)*vent*${vent.toFixed(3)}*max(transformed.y,0.);transformed.x+=ba;transformed.z+=ba*.4;`); }; x.customProgramCacheKey = () => 'vent' + vent; } return x; };
+    const mat = (vent, plat, brin) => { const x = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: plat ? T.DoubleSide : T.FrontSide }); if (vent) { x.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uV); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float temps,vent,phase;').replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph=phase+instanceMatrix[3].x*.21+instanceMatrix[3].z*.17;float ba=(sin(temps*1.6+ph)+.45*sin(temps*3.9+ph*2.3)+.6)*vent*${vent.toFixed(3)}*max(transformed.y,0.);transformed.x+=ba;transformed.z+=ba*.4;`); }; x.customProgramCacheKey = () => 'vent' + vent; } return eclairer(x, { feuille: vent ? 0.16 : 0, herbe: brin }); };
     const faire = (g, x, cap, ombre) => { const o = new T.InstancedMesh(g, x, cap); o.count = 0; o.frustumCulled = false; o.castShadow = ombre; o.receiveShadow = true; o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); this.g.add(o); return o; };
-    for (const [t, f] of Object.entries(F)) { const x = mat(f.vent, f.petit || t === 'palmier' || t === 'roseaux'); this.decor[t] = { petit: f.petit, pres: faire(f.pres, x, f.petit ? (m ? 700 : 2600) : m ? 160 : 520, !f.petit), loin: f.loin ? faire(f.loin, x, m ? 1100 : 3200, false) : null }; }
+    for (const [t, f] of Object.entries(F)) { const x = mat(f.vent, f.petit || t === 'palmier' || t === 'roseaux', (f.petit && f.vent) || t === 'roseaux'); this.decor[t] = { petit: f.petit, pres: faire(f.pres, x, f.petit ? (m ? 700 : 2600) : m ? 160 : 520, !f.petit), loin: f.loin ? faire(f.loin, x, m ? 1100 : 3200, false) : null }; }
   }
   semer(cx, cz, x0, z0, H, w, pas, y0, a, b) {
     const R = this.route, out = {}, m = melange(R, x0 + TUILE / 2, {}), bio = BIOMES[m.t > 0.3 && hash2(cx, cz, 3) < m.t ? m.b2 : m.b], D = DECOR[bio.id], proche = a <= b, o = new T.Object3D();
@@ -106,7 +109,7 @@ export class Monde {
       const fx = (x - x0) / pas, fz = (z - z0) / pas, i0 = Math.min(w - 2, Math.floor(fx)), j0 = Math.min(w - 2, Math.floor(fz)), tx = fx - i0, tz = fz - j0, k = j0 * w + i0; let y = lerp(lerp(H[k], H[k + 1], tx), lerp(H[k + w], H[k + w + 1], tx), tz);
       if (Math.abs(H[k + 1] - H[k]) / pas > 0.7) continue; if (dr < 4.2) y = Math.max(y, R.Y[kr] - y0 + talus(dr));
       const gros = (t === 'rocher' || t === 'dalles' || t === 'piton') && r(8) > 0.86 ? 1.8 : 0, e = 0.65 + r(6) * 0.8 + gros;
-      o.position.set(x - x0, y - (petit ? 0.03 : 0.12), z - z0); o.rotation.set(0, r(7) * 6.28, petit ? 0 : (r(10) - 0.5) * 0.08); o.scale.set(e, e * (0.88 + r(11) * 0.28), e); o.updateMatrix();
+      o.position.set(x - x0, y - (petit ? 0.03 : 0.12), z - z0); o.rotation.set(0, r(7) * 6.28, petit ? 0 : (r(10) - 0.5) * 0.08); if (COUCHES.has(t)) { const gx = (H[k + 1] - H[k]) / pas, gz = (H[k + w] - H[k]) / pas; if (t === 'souche' && Math.hypot(gx, gz) > 0.45) continue; o.quaternion.setFromUnitVectors(HAUT, vN.set(-gx, 1, -gz).normalize()).multiply(qN.setFromAxisAngle(HAUT, r(7) * 6.28)); } o.scale.set(e, e * (0.88 + r(11) * 0.28), e); o.updateMatrix();
       const c = 0.82 + r(9) * 0.34, te = (r(12) - 0.5) * 0.14, S = (out[t] ??= { m: [], c: [] }); S.m.push(...o.matrix.elements); S.c.push(c * (1 + te), c, c * (0.95 - te));
     }
     for (const t in out) { out[t].m = new Float32Array(out[t].m); out[t].c = new Float32Array(out[t].c); }
@@ -156,12 +159,12 @@ export class Monde {
   objets() {
     this.modeles = modeles(); this.garde = new Set(Object.values(this.modeles)); const R = this.route;
     // Blanc pur = partie teintée par l'exemplaire ; le reste garde sa couleur (peau, bois, métal)
-    const mat = (cle, bouge = '', o = {}) => { const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, ...o }); m.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uV); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float temps,vent;').replace('#include <color_vertex>', '#include <color_vertex>\n#if defined(USE_INSTANCING_COLOR)\nvColor.rgb=min(color.r,min(color.g,color.b))>.985?instanceColor.rgb:color.rgb;\n#endif').replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph=instanceMatrix[3].x*1.7+instanceMatrix[3].z*2.3;${bouge}`); }; m.customProgramCacheKey = () => cle; return m; };
+    const mat = (cle, bouge = '', o = {}) => { const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, ...o }); m.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uV); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float temps,vent;').replace('#include <color_vertex>', '#include <color_vertex>\n#if defined(USE_INSTANCING_COLOR)\nvColor.rgb=min(color.r,min(color.g,color.b))>.985?instanceColor.rgb:color.rgb;\n#endif').replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph=instanceMatrix[3].x*1.7+instanceMatrix[3].z*2.3;${bouge}`); }; m.customProgramCacheKey = () => cle; return eclairer(m); };
     this.mats = { objet: mat('objet'), foule: mat('foule', 'transformed.y+=.13*pow(abs(sin(temps*(2.6+fract(ph))+ph)),2.);transformed.x+=.05*sin(temps*2.1+ph)*transformed.y;'), tissu: mat('tissu', 'float dr=max(position.x-.05,0.);transformed.z+=dr*(.12+.25*vent)*sin(temps*6.-position.x*3.6+ph);', { side: T.DoubleSide }) };
     this.mLum = new T.MeshBasicMaterial({ color: '#26343a' }); this.mFeu = new T.MeshBasicMaterial({ vertexColors: true });
     const degr = (f) => toile(64, 64, (x) => { const im = x.createImageData(64, 64); for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const k = (j * 64 + i) * 4; im.data.set([255, 255, 255, 255 * clamp(f((i - 31.5) / 32, (j - 31.5) / 32), 0, 1)], k); } x.putImageData(im, 0, 0); });
     this.mPool = new T.MeshBasicMaterial({ map: degr((x, y) => (1 - Math.hypot(x, y)) ** 1.6), color: '#ffd9a0', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }); this.modeles.pool = new T.PlaneGeometry(17, 17).rotateX(-Math.PI / 2); this.garde.add(this.modeles.pool);
-    this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mCrue = this.mEau.clone(); this.mCrue.color.set('#6b5236'); this.mCrue.opacity = 0.96; this.mCrue.roughness = 0.55; this.mCrue.envMapIntensity = 0.12; this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
+    this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mCrue = this.mEau.clone(); this.mCrue.color.set('#6b5236'); this.mCrue.opacity = 0.96; this.mCrue.roughness = 0.55; this.mCrue.envMapIntensity = 0.12; eclairer(this.mEau); eclairer(this.mCrue); this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
     this.partages = new Set([...this.mRoute, this.mSol, this.mBas, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mCrue, this.mFil, this.mObst, this.mPierre]);
     this.tournants = new Set();
     this.lieux = [{ s: LIGNE_DEPART, k: 'arche', t: 'DÉPART' }, { s: R.total - 12, k: 'arche', t: 'ARRIVÉE' }, ...R.secteurs.slice(1).map((q) => ({ s: q.s0, k: R.bivouacs.some((b) => b.secteur === q.i) ? 'bivouac' : 'arche', t: R.bivouacs.some((b) => b.secteur === q.i) ? q.nom.toUpperCase() : `PASSAGE ${q.i}` }))];
@@ -169,7 +172,7 @@ export class Monde {
     this.poses = new Map(); this.sites = this.peupler(); this.lieux.push(...this.sites);
     // Vie dans le ciel : oiseaux et hélicoptère de la télévision
     this.oiseaux = new T.InstancedMesh(this.modeles.oiseau, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }), 16); this.oiseaux.frustumCulled = false; this.g.add(this.oiseaux);
-    this.helico = new T.Group(); const h = new T.Mesh(this.modeles.helico, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })); h.castShadow = true; this.rotor = new T.Mesh(this.modeles.rotor, h.material); this.rotor.position.set(0.3, 1.5, 0); this.helico.add(h, this.rotor); this.helico.visible = false; this.g.add(this.helico);
+    this.helico = new T.Group(); const h = new T.Mesh(this.modeles.helico, eclairer(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }))); h.castShadow = true; this.rotor = new T.Mesh(this.modeles.rotor, h.material); this.rotor.position.set(0.3, 1.5, 0); this.helico.add(h, this.rotor); this.helico.visible = false; this.g.add(this.helico);
   }
   /** Choisit les lieux de vie le long du parcours, toujours à l'écart de la chaussée et sur terrain praticable. */
   peupler() {
@@ -195,7 +198,7 @@ export class Monde {
   assembler(g, objets, base) {
     const L = {}; const plus = { maison: 'lumMaison', kasbah: 'lumMaison', chalet: 'lumChalet', lampadaire: 'lumLampe' };
     for (const [cle, ...v] of objets) { (L[cle] ??= []).push(v); if (plus[cle]) (L[plus[cle]] ??= []).push(v); if (cle === 'lampadaire' || cle === 'feu') (L.pool ??= []).push([v[0], v[1] + 0.12, v[2], 0, cle === 'feu' ? 0.5 : 1]);
-      const t = cle === 'eolienne' ? ['pales', 1.3, 34.3, 0.55] : cle === 'pompeVent' ? ['ailettes', 0.38, 7.1, 2.2] : null; if (t) { const m = new T.Mesh(this.modeles[t[0]], this.mSimple ??= this.partager(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }))), p = new T.Group(); p.position.set(v[0] - base.x, v[1] - base.y, v[2] - base.z); p.rotation.y = v[3]; m.position.set(t[1], t[2], 0); m.rotation.x = v[0]; m.userData.vit = t[3]; p.add(m); g.add(p); this.tournants.add(m); } }
+      const t = cle === 'eolienne' ? ['pales', 1.3, 34.3, 0.55] : cle === 'pompeVent' ? ['ailettes', 0.38, 7.1, 2.2] : null; if (t) { const m = new T.Mesh(this.modeles[t[0]], this.mSimple ??= this.partager(eclairer(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })))), p = new T.Group(); p.position.set(v[0] - base.x, v[1] - base.y, v[2] - base.z); p.rotation.y = v[3]; m.position.set(t[1], t[2], 0); m.rotation.x = v[0]; m.userData.vit = t[3]; p.add(m); g.add(p); this.tournants.add(m); } }
     for (const k in L) g.add(this.instances(k, L[k], null, base));
   }
   partager(m) { this.partages.add(m); return m; }
@@ -211,18 +214,19 @@ export class Monde {
   poser(l) {
     if (l.k === 'site') return this.site(l);
     const R = this.route, i = l.i, base = { x: R.X[i], y: R.Y[i], z: R.Z[i] }, g = new T.Group(), out = [], r = (k) => hash2(i, k, 31), biv = l.k === 'bivouac', passage = l.t[0] === 'P'; g.userData = base;
-    const E = R.HW[i] * 2 + 7, coul = biv ? '#1f6f8b' : '#ff5a1f', arche = new T.Group(), mat = new T.MeshStandardMaterial({ color: coul, roughness: 0.55 }), gris = new T.MeshStandardMaterial({ color: '#c9ced0', roughness: 0.4, metalness: 0.5 });
+    const E = R.HW[i] * 2 + 7, coul = biv ? '#1f6f8b' : '#ff5a1f', arche = new T.Group(), mat = eclairer(new T.MeshStandardMaterial({ color: coul, roughness: 0.55 })), gris = eclairer(new T.MeshStandardMaterial({ color: '#c9ced0', roughness: 0.4, metalness: 0.5 }));
     const tex = toile(1024, 128, (x, w, hh) => { x.fillStyle = coul; x.fillRect(0, 0, w, hh); x.fillStyle = 'rgba(0,0,0,.18)'; for (let k = 0; k < 9; k++) { x.beginPath(); x.moveTo(k * 26, 0); x.lineTo(k * 26 + 13, 0); x.lineTo(k * 26 - 27, hh); x.lineTo(k * 26 - 40, hh); x.fill(); x.beginPath(); x.moveTo(w - k * 26, 0); x.lineTo(w - k * 26 - 13, 0); x.lineTo(w - k * 26 - 53, hh); x.lineTo(w - k * 26 - 40, hh); x.fill(); } x.fillStyle = '#fff'; x.fillRect(0, 0, w, 7); x.fillRect(0, hh - 7, w, 7); x.font = 'italic 800 84px "Arial Narrow",Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(l.t, w / 2, 68, w - 360); });
+    const toileLum = eclairer(new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#fff', emissiveIntensity: 0.6 * (this.nuit ?? 0) })); g.userData.lum = toileLum; // banderole éclairée la nuit
     const ajout = (geo, m, x, y, z) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; arche.add(o); return o; };
     for (const c of [-1, 1]) { for (const a of [-0.42, 0.42]) for (const b of [-0.42, 0.42]) ajout(new T.CylinderGeometry(0.06, 0.06, 7.4, 6), gris, a, 3.5, (c * E) / 2 + b); for (let k = 0; k < 6; k++) for (const b of [-0.42, 0.42]) { const o = ajout(new T.CylinderGeometry(0.035, 0.035, 1.35, 5), gris, 0, 0.9 + k * 1.05, (c * E) / 2 + b); o.rotation.z = k % 2 ? 0.75 : -0.75; } ajout(new T.BoxGeometry(1.5, 0.7, 1.5), mat, 0, 0.2, (c * E) / 2); ajout(new T.BoxGeometry(0.06, 3.4, 1.05), mat, 0.5, 3.4, (c * E) / 2); }
-    ajout(new T.BoxGeometry(0.95, 1.7, E + 1.6), [new T.MeshStandardMaterial({ map: tex }), new T.MeshStandardMaterial({ map: tex }), mat, mat, mat, mat], 0, 6.7, 0); arche.rotation.y = -R.TH[i]; g.add(arche);
+    ajout(new T.BoxGeometry(0.95, 1.7, E + 1.6), [toileLum, toileLum, mat, mat, mat, mat], 0, 6.7, 0); arche.rotation.y = -R.TH[i]; g.add(arche);
     const K = ['#e4572e', '#2f7fb8', '#f2c14e', '#f3f0e6', '#5aa469', '#7a4f9a', '#28323a'], nb = biv ? 60 : passage ? 30 : 110;
     for (let k = 0; k < nb; k++) { const c = r(k) < 0.5 || biv ? -1 : 1, av = Math.round((r(k + 200) - 0.5) * 14) * 5, j = clamp(i + av / STEP, 0, R.N - 1), p = this.point(j, 0, c * (R.HW[j] + 4.4 + r(k + 400) * 3.6)); p[0] += (r(k + 900) - 0.5) * 4.4 * Math.cos(R.TH[j]); p[2] += (r(k + 900) - 0.5) * 4.4 * Math.sin(R.TH[j]); out.push([['perso', 'persoBras', 'persoBras', 'persoPhoto'][Math.floor(r(k + 500) * 4)], p[0], p[1], p[2], c > 0 ? Math.PI - R.TH[j] : -R.TH[j], 0.92 + r(k + 700) * 0.16, K[Math.floor(r(k + 800) * 7)]]); }
     for (let a = -8; a < 8; a++) for (const c of biv ? [-1] : [-1, 1]) { const j = clamp(i + a, 0, R.N - 2), p = this.bord(j, c, 3.2); out.push(['banderole', p[0], p[1], p[2], Math.PI / 2 - R.TH[j], 1, [coul, '#f3efe2', '#28323a'][(a + 8) % 3]]); }
     for (let a = -3; a <= 3; a++) for (const c of [-1, 1]) if (a) { const j = clamp(i + a * 4, 0, R.N - 1), p = this.bord(j, c, biv && c > 0 ? 7.5 : 3.7); out.push(['drapeau', p[0], p[1], p[2], -R.TH[j] + Math.PI, 1, K[(a + 3 + (c > 0 ? 2 : 0)) % 7]]); }
     if (biv) for (let k = 0; k < 14; k++) {
       const av = -110 + k * 16, P = (c, a, d, rot, e, k_) => { const q = this.point(i, a, d); out.push([c, q[0], q[1], q[2], q[3] + rot, e, k_]); }, W = R.HW[i], t = [coul, '#ff5a1f', '#e2b33c', '#5aa469', '#a33b5a'][k % 5];
-      P('tente', av, W + 12.5, Math.PI, 1, t); if (k % 2) P('camion', av, W + 22, 0.1, 1, t); else P(k % 4 ? 'citerne' : 'break', av, W + 21, 0, 1, '#d8d3c5'); P('pneus', av + 5, W + 10.2, 0, 1); P('baril', av + 5, W + 13, 0, 1, '#4d6b78'); P('chaise', av - 5, W + 9.6, Math.PI + 0.4, 1, t); if (k % 3 === 0) P('lampadaire', av + 5, W + 9, Math.PI / 2, 1); if (k % 2) P('tenteDome', av, W + 29, Math.PI + r(k), 1, t); if (k % 5 === 2) P('barnum', av, W + 34, 0, 1, t);
+      P('tente', av, W + 12.5, Math.PI, 1, t); if (k % 2) P('camion', av, W + 22, 0.1, 1, t); else P(k % 4 ? 'citerne' : 'break', av, W + 21, 0, 1, '#d8d3c5'); P('pneus', av + 5, W + 10.2, 0, 1); P('baril', av + 5, W + 13, 0, 1, '#4d6b78'); P('chaise', av - 5, W + 9.6, Math.PI + 0.4, 1, t); if (k % 2 === 0) P('lampadaire', av + 5, W + 9, Math.PI / 2, 1); if (k % 2) P('tenteDome', av, W + 29, Math.PI + r(k), 1, t); if (k % 5 === 2) P('barnum', av, W + 34, 0, 1, t);
       for (let e = 0; e < 2; e++) P(e ? 'persoPhoto' : 'perso', av + 5 * e, W + 8.6 + e, Math.PI + (r(k + e) - 0.5) * 2, 1, '#ff8a4c');
     } else for (let k = 0; k < (passage ? 2 : 6); k++) { const c = k % 2 ? 1 : -1, p = this.point(i, -30 + Math.floor(k / 2) * 25, c * (R.HW[i] + 13)); if (this.libre(p[0], p[2], 2, i)) out.push(['barnum', ...p, 1, K[k]]); const q = this.point(i, -18 + Math.floor(k / 2) * 25, c * (R.HW[i] + 17)); if (this.libre(q[0], q[2], 2.5, i)) out.push([k % 3 ? 'quatrequatre' : 'camion', ...q, 1, K[k + 1]]); }
     this.assembler(g, out, base); this.g.add(g); return g;
@@ -303,34 +307,43 @@ export class Monde {
 
   // ---- Ciel et lumière ----
   ciel() {
-    this.uC = { haut: { value: new T.Color() }, bas: { value: new T.Color() }, soleil: { value: new T.Vector3(0, 1, 0) }, halo: { value: new T.Color() }, nuit: { value: 0 }, nuages: { value: 0.3 }, temps: { value: 0 } };
+    this.uC = { haut: { value: new T.Color() }, bas: { value: new T.Color() }, soleil: { value: new T.Vector3(0, 1, 0) }, lune: { value: new T.Vector3(0, -1, 0) }, halo: { value: new T.Color() }, feu: { value: new T.Color() }, nuit: { value: 0 }, nuages: { value: 0.3 }, temps: { value: 0 } };
     this.dome = new T.Mesh(new T.SphereGeometry(17000, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: this.uC, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform vec3 haut,bas,soleil,halo;uniform float nuit,nuages,temps;varying vec3 d;
+      fragmentShader: `uniform vec3 haut,bas,soleil,lune,halo,feu;uniform float nuit,nuages,temps;varying vec3 d;
       float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
       float fb(vec2 p){return .5*n(p)+.25*n(p*2.1)+.15*n(p*4.3)+.1*n(p*8.7);}
-      void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(bas,haut,pow(y,.48));float s=max(dot(v,soleil),0.);c+=halo*(pow(s,8.)*.35+pow(s,60.)*.5)*(1.-nuages*.6);c+=vec3(1.,.93,.8)*smoothstep(.9994,.9998,s)*3.*(1.-nuages)*(1.-nuit);
-      if(v.y>.015){vec2 p=v.xz/(v.y+.12)*1.4+temps*.004;float k=smoothstep(.78-nuages*.5,1.02-nuages*.42,fb(p)+.12);c=mix(c,mix(bas*1.18,haut*.5+bas*.55,k*.6),k*smoothstep(.015,.16,v.y)*.85);
-      vec3 g=floor(v*190.);float e=h(g.xy+g.z*17.);c+=nuit*(1.-k)*step(.9975,e)*vec3(.8,.85,1.)*(e-.9975)*330.*smoothstep(.05,.3,v.y);}
+      // Étoiles : une par case d'une carte du ciel, de taille constante à l'écran
+      float etoiles(vec3 v,float g,float s){vec2 p=v.xz/(1.+v.y)*g,i=floor(p),f=fract(p)-.5;float r=h(i);if(r<s)return 0.;vec2 c=(vec2(h(i+7.),h(i+13.))-.5)*.7;float t=max(length(fwidth(p)),.05);return smoothstep(t*1.3,0.,length(f-c))*pow((r-s)/(1.-s),3.)*(.75+.25*sin(temps*3.+r*900.));}
+      void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(bas,haut,1.-exp(-y*4.2));float s=dot(v,soleil);
+      // Lever et coucher : l'horizon s'embrase du côté du soleil et rosit en face
+      float cote=.5+.5*dot(normalize(v.xz+1e-4),normalize(soleil.xz+1e-4));c=mix(c,feu*mix(vec3(.62,.5,.78),vec3(1.25,1.,.8),cote*cote),clamp(dot(feu,vec3(1.)),0.,1.)*exp(-y*mix(9.,3.6,cote))*(.35+.6*cote));
+      float sp=max(s,0.);c+=halo*(pow(sp,10.)*.28+pow(sp,90.)*.55)*(1.-nuages*.7);c+=vec3(1.,.9,.74)*smoothstep(.99955,.99985,s)*14.*(1.-nuages)*(1.-nuit);
+      float k=0.;if(v.y>.015){vec2 p=v.xz/(v.y+.12)*1.4+temps*.004;k=smoothstep(.78-nuages*.5,1.02-nuages*.42,fb(p)+.12);float bord=k*(1.-k)*4.;
+      vec3 nu=mix(bas*1.12+.06*(1.-nuit),haut*.45+bas*.5,k*.7)+halo*(bord*pow(sp,3.)*.9+.06);nu=mix(nu,feu*1.15+bas*.2,clamp(dot(feu,vec3(1.)),0.,1.)*.55*exp(-y*2.5));k*=smoothstep(.015,.16,v.y)*.88;c=mix(c,nu,k);}
+      if(nuit>.02&&v.y>0.){float vis=nuit*nuit*(1.-k)*(1.-nuages*.8)*smoothstep(.02,.22,v.y);float voie=exp(-pow(dot(v,normalize(vec3(.55,.35,-.75)))*4.2,2.));c+=vis*(vec3(.85,.9,1.)*(etoiles(v,70.,.55)*1.5+etoiles(v,150.,.72)*.7)+vec3(.035,.042,.07)*voie*(.4+1.2*fb(v.xz*9.+v.y*4.)));}
+      float dl=dot(v,lune);if(dl>.98){float r=acos(min(dl,1.))/.019;vec3 e=normalize(cross(lune,vec3(0.,1.,0.)));float t=dot(v-lune,e)/.019;float ph=smoothstep(-.42,-.2,t+.12*(1.-r*r));c+=nuit*(1.-k*.75)*(smoothstep(1.,.93,r)*ph*vec3(1.5,1.52,1.45)*(.72+.4*n((v.xz+v.y)*160.))+vec3(.16,.2,.3)*exp(-max(r-1.,0.)*.75));}
       gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
     this.dome.frustumCulled = false; this.scene.add(this.dome);
-    this.soleil = new T.DirectionalLight('#fff', 3); this.soleil.castShadow = this.q.ombres; const sh = this.soleil.shadow; sh.mapSize.setScalar(this.q.mobile ? 1024 : 2048); const e = this.q.mobile ? 38 : 60; Object.assign(sh.camera, { left: -e, right: e, top: e, bottom: -e, near: 10, far: 420 }); sh.bias = -0.0006; sh.normalBias = 0.06;
+    this.soleil = new T.DirectionalLight('#fff', 3); this.soleil.castShadow = this.q.ombres; const sh = this.soleil.shadow; sh.mapSize.setScalar(this.q.mobile ? 1024 : this.q.beau ? 4096 : 2048); const e = this.q.mobile ? 38 : this.q.beau ? 95 : 60; Object.assign(sh.camera, { left: -e, right: e, top: e, bottom: -e, near: 10, far: 420 }); sh.bias = -0.0006; sh.normalBias = 0.06;
     this.hemi = new T.HemisphereLight('#bcd', '#876', 1); this.g.add(this.soleil, this.soleil.target, this.hemi); this.scene.fog = new T.FogExp2('#ccc', 0.0002);
   }
   lumiere(m, dt) {
-    const jour = 1 - m.nuit, bas = clamp(1 - Math.abs(m.soleil - 0.08) / 0.34, 0, 1), couv = clamp(m.nuages * 0.55 + m.pluie * 0.5, 0, 1), mix = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t);
-    const haut = mix('#0a1430', '#2f72b8', jour).lerp(new T.Color('#41527c'), bas * 0.4).lerp(mix('#0a0d14', '#7e8d97', jour), couv * 0.75), hor = mix('#24345a', '#bcd2dc', jour).lerp(new T.Color('#f0a066'), bas * 0.75).lerp(mix('#10141b', '#a4abae', jour), couv * 0.75);
+    const jour = 1 - m.nuit, bas = clamp(1 - Math.abs(m.soleil - 0.06) / 0.4, 0, 1), couv = clamp(m.nuages * 0.55 + m.pluie * 0.5, 0, 1), mix = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t);
+    const haut = mix('#060d24', '#1d62b4', jour).lerp(new T.Color('#2f4680'), bas * 0.55 * jour).lerp(mix('#080b12', '#74838d', jour), couv * 0.72), hor = mix('#152244', '#a9cbe0', jour).lerp(new T.Color('#c98f78'), bas * 0.5 * Math.sqrt(jour)).lerp(mix('#0d1118', '#a0a8ab', jour), couv * 0.72);
     // Brouillard et sable en suspension : le ciel et l'horizon prennent leur couleur, la vue se bouche
     const brume = m.brume ?? 0, sable = m.sable ?? 0; if (brume > 0) { const g = mix('#141a22', '#c3cbcc', jour); haut.lerp(g, brume * 0.9); hor.lerp(g, brume); } if (sable > 0) { const g = mix('#1c150e', '#c79a62', jour); haut.lerp(g, sable * 0.85); hor.lerp(g, sable); }
     // Éclairs : brefs, irréguliers, seulement sous les gros orages
     this.eclair = Math.max(0, (this.eclair ?? 0) - dt * 5); if (m.pluie > 0.72 && Math.random() < dt * 0.09) this.eclair = 1;
     if (this.eclair > 0) haut.lerp(new T.Color('#c9d6ff'), this.eclair * 0.5);
-    const U = this.uC; U.haut.value.copy(haut); U.bas.value.copy(hor); U.nuit.value = m.nuit; U.nuages.value = couv * (1 - Math.max(brume, sable)); U.temps.value += dt; U.halo.value.set(bas > 0.3 ? '#ff9a50' : '#ffe2b0').multiplyScalar(jour);
-    const az = ((m.heure - 6) / 14) * Math.PI, el = Math.max(0.09, m.soleil * 1.05), dir = new T.Vector3(Math.cos(az), 0, 0.55); if (m.nuit > 0.9) dir.set(-0.4, 0, 0.7); dir.normalize().multiplyScalar(Math.cos(Math.asin(Math.min(0.97, m.nuit > 0.9 ? 0.6 : el)))); dir.y = m.nuit > 0.9 ? 0.6 : Math.min(0.97, el); dir.normalize();
-    U.soleil.value.copy(new T.Vector3(dir.x, m.nuit > 0.9 ? -1 : m.soleil * 1.05, dir.z).normalize());
-    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#7f9bd8', '#fff1dc', jour)).lerp(new T.Color('#ff9f58'), bas * jour * 0.65); this.soleil.intensity = lerp(1.15, 3.1, jour) * (1 - couv * 0.72) * (1 - 0.6 * Math.max(brume, sable));
-    this.hemi.color.copy(hor).lerp(haut, 0.35); this.hemi.groundColor.copy(mix('#1d2230', '#8d7354', jour)); this.hemi.intensity = lerp(2.6, 1.95, jour) * (1 + couv * 0.35) + this.eclair * 3;
+    const voile = Math.max(brume, sable), S = this.uC; S.haut.value.copy(haut); S.bas.value.copy(hor); S.nuit.value = m.nuit; S.nuages.value = couv * (1 - voile); S.temps.value += dt; S.halo.value.set(bas > 0.02 ? '#ffb877' : '#ffe2b0').lerp(new T.Color('#ff8a3c'), bas).multiplyScalar(jour * 0.8);
+    S.feu.value.set('#ff8443').multiplyScalar(bas ** 1.4 * smooth(-0.3, -0.02, m.soleil) * (1 - 0.8 * couv) * (1 - voile) * 0.75);
+    // Le soleil traverse le ciel le jour, la lune la nuit ; l'éclairage passe de l'un à l'autre quand les deux sont faibles
+    const az = ((m.heure - 6) / 14) * Math.PI, el = clamp(m.soleil * 1.05, 0.09, 0.97), aLune = Math.PI * (0.12 + 0.076 * ((m.heure + 4) % 24)), eLune = 0.28 + 0.4 * Math.sin(clamp(((m.heure + 4) % 24) / 10, 0, 1) * Math.PI), luneux = m.nuit > 0.9;
+    const pointe = (a, e, v) => v.set(Math.cos(a), 0, 0.55).normalize().multiplyScalar(Math.sqrt(1 - e * e)).setY(e); pointe(aLune, eLune, S.lune.value); pointe(az, clamp(m.soleil * 1.05, -0.97, 0.97), S.soleil.value); const dir = pointe(luneux ? aLune : az, luneux ? eLune : el, new T.Vector3()), relais = smooth(0, 0.09, Math.abs(m.nuit - 0.9));
+    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#8fa9e6', '#fff0d8', jour)).lerp(new T.Color('#ff8f45'), bas * Math.sqrt(jour) * 0.75); this.soleil.intensity = lerp(0.75, 4.5, jour) * relais * (1 - couv * 0.74) * (1 - 0.65 * voile);
+    this.hemi.color.copy(hor).lerp(haut, 0.4); this.hemi.groundColor.copy(mix('#161b2a', '#7d6448', jour)); this.hemi.intensity = lerp(3.4, 1.45, jour) * (1 + couv * 0.75 + voile * 0.4) + this.eclair * 3; U.solC.value.copy(this.soleil.color).multiplyScalar(this.soleil.intensity * 0.32); this.dirSoleil = dir;
     this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of this.mRoute) { x.color.setScalar(1 - 0.3 * m.humide); } this.mSol.color.setScalar(1.45 * (1 - 0.3 * m.humide)); this.mBas.color.copy(this.mSol.color); this.mLoin.color.setScalar(1 - 0.3 * m.humide);
-    this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(new T.Color('#ffdf9e'), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
+    this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(aN.set('#ffcf86').multiplyScalar(2.6), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; for (const g of this.poses.values()) if (g?.userData.lum) g.userData.lum.emissiveIntensity = 0.6 * m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
   }
 
   // ---- Mise à jour autour du point regardé ----
@@ -355,7 +368,7 @@ export class Monde {
     for (const m of this.tournants) m.rotation.x += dt * m.userData.vit * (0.5 + this.uV.vent.value);
     const t = now * 0.001, o = (this.oAide ??= new T.Object3D()), k = Math.floor(p.s / 1400), cx = (hash2(k, 1, 8) - 0.5) * 160, cz = (hash2(k, 2, 8) - 0.5) * 160; this.oiseaux.visible = (this.nuit ?? 0) < 0.4 && hash2(k, 3, 8) < 0.65;
     if (this.oiseaux.visible) { for (let i = 0; i < 16; i++) { const a = t * 0.22 + i * 0.09 + (i % 3) * 0.05, r = 55 + (i % 4) * 5; o.position.set(cx + Math.cos(a) * r, 34 + (i % 5) * 1.6 + Math.sin(t * 0.7 + i) * 1.5, cz + Math.sin(a) * r); o.rotation.set(0, -a - Math.PI / 2, 0); o.scale.set(0.8, 1.2 * Math.sin(t * 7 + i * 1.3) * (Math.sin(t * 0.5 + i) > 0.2 ? 0.25 : 1), 0.8); o.updateMatrix(); this.oiseaux.setMatrixAt(i, o.matrix); } this.oiseaux.instanceMatrix.needsUpdate = true; }
-    this.helico.visible = avecHelico; if (avecHelico) { const a = p.th + 0.5 * Math.sin(t * 0.07), d = 58; this.helico.position.set(Math.cos(a) * d - Math.sin(p.th) * 24, 30 + 3 * Math.sin(t * 0.4), Math.sin(a) * d + Math.cos(p.th) * 24); this.helico.rotation.set(0.06 * Math.sin(t * 0.6), -p.th + 0.25 * Math.sin(t * 0.2), -0.1 - 0.05 * Math.sin(t * 0.5)); this.rotor.rotation.y += dt * 38; }
+    this.helico.visible = avecHelico; if (avecHelico) { const a = p.th + 0.5 * Math.sin(t * 0.07), d = 125; this.helico.position.set(Math.cos(a) * d - Math.sin(p.th) * 34, 30 + 3 * Math.sin(t * 0.4), Math.sin(a) * d + Math.cos(p.th) * 34); this.helico.rotation.set(0.06 * Math.sin(t * 0.6), -p.th + 0.25 * Math.sin(t * 0.2), -0.1 - 0.05 * Math.sin(t * 0.5)); this.rotor.rotation.y += dt * 38; }
   }
   oter(o) { if (!o) return; this.g.remove(o); o.traverse((m) => { this.tournants.delete(m); if (m.geometry && !this.garde.has(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); for (const x of [m.material ?? []].flat()) if (!this.partages.has(x)) { x.map?.dispose(); x.dispose(); } }); }
 }

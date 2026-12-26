@@ -1,6 +1,7 @@
 // Modèles des voitures, générés par le code. L'avant est vers +x, la droite vers +z.
 // Carrosserie : sections transversales balayées le long de x, avec de vrais passages de roue.
 import * as T from 'three';
+import { eclairer } from './eclairage.js';
 import { fusion, M4, box, cyl, boule, tube } from './formes.js';
 import { clamp, lerp, smooth } from '/shared/rng.js';
 
@@ -159,7 +160,7 @@ function salissure(m, u, force = 1) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLoc;uniform float sale;uniform float abime;uniform float graine;uniform vec3 terre;float sh(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}float sn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(sh(i),sh(i+vec3(1,0,0)),f.x),mix(sh(i+vec3(0,1,0)),sh(i+vec3(1,1,0)),f.x),f.y),mix(mix(sh(i+vec3(0,0,1)),sh(i+vec3(1,0,1)),f.x),mix(sh(i+vec3(0,1,1)),sh(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat bruit=.6*sn(vLoc*5.)+.4*sn(vLoc*17.);float crasse=clamp(sale*${force.toFixed(2)}*(1.75-vLoc.y*.85+max(0.,-vLoc.x)*.22+(bruit-.5)*1.5),0.,.88);float zone=smoothstep(.72-.42*abime,.9-.3*abime,sn(vLoc*1.7+graine)+.12*(bruit-.5));float raye=${force === 1 ? '1.' : '0.'}*clamp(abime*3.,0.,1.)*zone*smoothstep(.5,.75,sn(vec3(vLoc.x*4.+vLoc.y*3.,vLoc.y*55.,vLoc.z*22.)));diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.05),vec3(.36,.37,.38),bruit),raye);diffuseColor.rgb*=1.-.35*zone*abime;diffuseColor.rgb=mix(diffuseColor.rgb,terre*(.75+.5*bruit),crasse);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,1.,crasse);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-crasse;'); };
-  m.customProgramCacheKey = () => 'sale' + force; return m;
+  m.customProgramCacheKey = () => 'sale' + force; return eclairer(m);
 }
 const TERRE = ['#c99a5e', '#a89271', '#8f7a67', '#94552f', '#d0c3a6', '#7c7770'].map((c) => new T.Color(c)), BOUE = new T.Color('#4d3828');
 let halo = null, ombre = null;
@@ -177,7 +178,7 @@ export class Voiture3D {
     // Ombre de contact sous la caisse
     ombre ??= rond((d) => { d.addColorStop(0, 'rgba(0,0,0,.75)'); d.addColorStop(0.55, 'rgba(0,0,0,.5)'); d.addColorStop(1, 'rgba(0,0,0,0)'); }); const om = new T.Mesh(new T.PlaneGeometry((P.avant - P.arr) * 1.22, vo * 2.9), new T.MeshBasicMaterial({ map: ombre, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8 })); om.rotation.x = -Math.PI / 2; om.position.set((P.avant + P.arr) / 2, 0.05, 0); g.add(om);
     // Halo de phares visible de loin
-    halo ??= rond((d) => { d.addColorStop(0, 'rgba(255,250,235,1)'); d.addColorStop(0.2, 'rgba(255,244,214,.5)'); d.addColorStop(1, 'rgba(255,240,200,0)'); });
+    halo ??= rond((d) => { for (let k = 0; k <= 10; k++) d.addColorStop(k / 10, `rgba(255,244,218,${((1 - k / 10) ** 3.2).toFixed(3)})`); });
     this.halo = new T.Sprite(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.halo.position.set(P.avant + 0.3, 1, 0); this.corps.add(this.halo);
     this.rot = 0;
   }
@@ -189,7 +190,7 @@ export class Voiture3D {
     const pas = Math.min(dt, 0.1); this.rot -= (p.v * pas * (p.accel || 1)) / this.roues[0].r;
     const k = this.plat ? this.crevee : -1, av = k >= 0 ? (k < 2 ? 1 : -1) : 0, cote = k >= 0 ? (k & 1 ? 1 : -1) : 0; this.corps.rotation.set(-p.roulis + 0.032 * cote, 0, p.tangage - 0.022 * av); this.corps.position.y = p.assiette; for (const m of this.mats) m.envMapIntensity = lerp(0.6, 0.05, nuit);
     this.roues.forEach((w, i) => { w.m.rotation.z = this.rot; w.pv.rotation.y = w.av ? -p.volant : 0; w.pv.position.y = (i === k ? 0.76 : 1) * w.r + p.debat[i]; w.pv.scale.set(i === k ? 1.06 : 1, i === k ? 0.76 : 1, i === k ? 1.22 : 1); }); // à plat : le pneu s'écrase et s'élargit
-    this.mFeu.color.set(p.frein > 0.08 ? '#ff2a14' : nuit > 0.3 ? '#a01208' : '#5a0d08'); this.mPhare.color.set(nuit > 0.25 ? '#fffbe8' : '#cfd6d8');
-    const a = Math.cos(p.psi) * (cam.x - this.g.position.x) + Math.sin(p.psi) * (cam.z - this.g.position.z), d = Math.hypot(cam.x - this.g.position.x, cam.z - this.g.position.z) || 1; this.detail.visible = d < 170; const f = smooth(4, 11, d) * Math.max(0, a / d) ** 3 * (0.12 + 0.88 * nuit); this.halo.material.opacity = f; this.halo.visible = f > 0.02; this.halo.scale.setScalar(1.5 + d * 0.016);
+    this.mFeu.color.set(p.frein > 0.08 ? '#ff2a14' : nuit > 0.3 ? '#a01208' : '#5a0d08').multiplyScalar(p.frein > 0.08 ? 2.2 : 1 + nuit); this.mPhare.color.set(nuit > 0.25 ? '#fff4d6' : '#cfd6d8').multiplyScalar(1 + 7 * nuit);
+    const a = Math.cos(p.psi) * (cam.x - this.g.position.x) + Math.sin(p.psi) * (cam.z - this.g.position.z), d = Math.hypot(cam.x - this.g.position.x, cam.z - this.g.position.z) || 1; this.detail.visible = d < 170; const f = smooth(4, 11, d) * Math.max(0, a / d) ** 3 * (0.12 + 0.88 * nuit); this.halo.material.opacity = f * 0.8; this.halo.visible = f > 0.02; this.halo.scale.setScalar(1.5 + d * 0.016);
   }
 }

@@ -2,6 +2,8 @@
 import * as T from 'three';
 import { Monde } from './monde.js';
 import { Voiture3D } from './voitures.js';
+import { Image3D } from './image.js';
+import { allumer } from './eclairage.js';
 import { Poussiere, FUMEE, Pluie, Traces } from './effets.js';
 import { STEP, reliefDanger, dangerEn } from '/shared/route.js';
 import { noise1, clamp, lerp } from '/shared/rng.js';
@@ -9,14 +11,19 @@ import { COURSE } from '/shared/regles.js';
 import { meteo } from '/shared/weather.js';
 
 const PLANS = ['bord', 'heli', 'suivi', 'bord', 'drone', 'bord', 'capot', 'heli'];
+/** Niveaux de détail : mobile (léger), normal, beau. Automatique : léger sur téléphone et tablette, normal ailleurs. */
+export const qualite = (n) => ({ mobile: n === 'leger' || (n !== 'beau' && (matchMedia('(pointer:coarse)').matches || innerWidth < 760)), beau: n === 'beau' });
 export class Tele {
   constructor(canvas, app, surImage) {
-    this.app = app; this.canvas = canvas; this.surImage = surImage; const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760; this.q = { mobile, ombres: true };
-    this.r = new T.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap; this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.02; this.ech = Math.min(devicePixelRatio || 1, mobile ? 1.6 : 1.75);
+    this.app = app; this.canvas = canvas; this.surImage = surImage; this.q = qualite(app.qualite); this.q.ombres = true;
+    this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap; this.r.info.autoReset = false; this.preparerImage();
     this.q.env = this.reflets();
     this.cam = new T.PerspectiveCamera(45, 1, 0.25, 26000); this.mode = 'auto'; this.cible = null; this.sujet = null; this.snaps = []; this.fps = 60; this.orbite = { a: 2.4, h: 0.3, d: 9 }; this.lookL = new T.Vector3(); this.position = new T.Vector3();
     app.on('instantane', (b) => this.recevoir(b)); this.nouvelle(); this.gestes(); this.boucle = this.boucle.bind(this);
   }
+  preparerImage() { this.image?.liberer(); this.image = new Image3D(this.r, { halo: this.q.mobile ? 0 : this.q.beau ? 6 : 5, lissage: this.q.mobile ? 2 : 4 }); this.max = this.q.beau ? 2 : this.q.mobile ? 1.6 : 1.75; this.ech = Math.min(devicePixelRatio || 1, this.max); this.w = 0; }
+  /** Change le niveau de détail : la scène est reconstruite. */
+  regler(niveau) { const { env, ombres } = this.q, r = this.snaps; this.q = { ...qualite(niveau), env, ombres }; this.preparerImage(); this.nouvelle(); this.snaps = r; }
   /** Environnement réfléchi par la peinture, les vitres et l'eau : ciel clair, horizon lumineux, sol sableux. */
   reflets() {
     const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); for (const [k, v] of [[0, '#4d86bd'], [0.36, '#a9cbe0'], [0.49, '#fbf6e8'], [0.51, '#a58d6c'], [0.7, '#6d5a45'], [1, '#40352a']]) g.addColorStop(k, v); x.fillStyle = g; x.fillRect(0, 0, 128, 64);
@@ -25,7 +32,6 @@ export class Tele {
   }
   nouvelle() {
     this.monde?.detruire(); this.scene = new T.Scene(); this.monde = new Monde(this.app.route, this.scene, this.q); this.dust = new Poussiere(this.scene, this.q.mobile ? 700 : 1800); this.traces = new Traces(this.scene, this.q.mobile ? 1200 : 5000); this.pluie = new Pluie(this.scene); this.voitures = new Map(); this.snaps = []; this.tR = null; this.off = undefined; this.sujet = null; this.plan = null; this.survol = 3000; this.coupe = true;
-    this.phare = new T.SpotLight('#fff3d6', 0, 170, 0.52, 0.85, 0.55); this.scene.add(this.phare, this.phare.target);
   }
   demarrer() { if (this.marche) return; this.marche = true; this.avant = performance.now(); this.coupe = true; requestAnimationFrame(this.boucle); }
   arreter() { this.marche = false; this.app.son?.taire(); this.app.copilote?.taire(); }
@@ -106,10 +112,10 @@ export class Tele {
   }
 
   boucle(now) {
-    if (!this.marche) return; requestAnimationFrame(this.boucle); const dt = clamp((now - this.avant) / 1000, 0.001, 0.1); this.avant = now; this.fps += (1 / dt - this.fps) * 0.03;
+    if (!this.marche) return; requestAnimationFrame(this.boucle); const dt = clamp((now - this.avant) / 1000, 0.001, 0.1); this.avant = now; this.dtm = (this.dtm ?? 1 / 60) + (dt - (this.dtm ?? 1 / 60)) * 0.04; this.fps = 1 / this.dtm;
     // Adaptation automatique de la finesse à la puissance de l'appareil
-    if (now - (this.tQ || 0) > 3500) { if (this.tQ) { const max = Math.min(devicePixelRatio || 1, this.q.mobile ? 1.6 : 1.75); if (this.fps < 34 && this.ech > 0.6) this.ech = Math.max(0.6, this.ech * 0.86); else if (this.fps > 57 && this.ech < max) this.ech = Math.min(max, this.ech * 1.08); } this.tQ = now; }
-    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; if (this.w !== w || this.h !== h || this.e !== this.ech) { this.w = w; this.h = h; this.e = this.ech; this.r.setPixelRatio(this.ech); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
+    if (now - (this.tQ || 0) > 3500) { if (this.tQ) { const max = Math.min(devicePixelRatio || 1, this.max); if (this.fps < 34 && this.ech > 0.6) this.ech = Math.max(0.6, this.ech * 0.86); else if (this.fps > 57 && this.ech < max) this.ech = Math.min(max, this.ech * 1.08); } this.tQ = now; }
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; if (this.w !== w || this.h !== h || this.e !== this.ech) { this.w = w; this.h = h; this.e = this.ech; this.r.setPixelRatio(this.ech); this.r.setSize(w, h, false); const T_ = this.r.getDrawingBufferSize(new T.Vector2()); this.image.taille(T_.x, T_.y); this.cam.aspect = w / h; }
     const app = this.app, course = app.meta.phase !== 'inscription' && this.snaps.length; let p, L = null, vit = app.meta.vitesse || 1;
     if (course) {
       const S = this.snaps.at(-1); this.horloge(now, dt, vit);
@@ -133,10 +139,10 @@ export class Tele {
       if (met.humide > 0.4 && q.v > 8 && loin < 200 && Math.random() < dt * 26) this.dust.emettre(q.x - Math.cos(q.psi) * 1.7, q.y + 0.3, q.z - Math.sin(q.psi) * 1.7, Math.cos(q.psi) * q.v * 0.4, 1.6, Math.sin(q.psi) * q.v * 0.4, 0.45, 0.7, 5, 0.22);
     }
     p.assiette ??= 0; p.tangage ??= 0; this.camera(p, dt, now); this.cam.updateProjectionMatrix();
-    const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.07, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, met.vent * 1.8 * Math.cos(met.dir), met.vent * 1.8 * Math.sin(met.dir)); this.traces.maj(O); this.pluie.maj(dt, this.cam.position, met.pluie, met.vent);
-    this.phare.intensity = met.nuit > 0.15 ? 26 * met.nuit : 0; const fx = Math.cos(p.psi), fz = Math.sin(p.psi); this.phare.position.set(fx * 1.9, 1.75, fz * 1.9); this.phare.target.position.set(fx * 34, p.pente * 34 - 0.4, fz * 34);
+    const j = 1 - met.nuit; this.dust.u.ech.value = (h * this.ech) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.dust.u.lum.value.setScalar(lerp(0.2, 1, j) * (1 - 0.35 * met.pluie)); this.dust.maj(dt, O, met.vent * 1.8 * Math.cos(met.dir), met.vent * 1.8 * Math.sin(met.dir)); this.traces.maj(O); this.pluie.maj(dt, this.cam.position, met.pluie, met.vent);
     M.animer(dt, now, p, !!L && met.nuit < 0.6 && p.etat === 1 && this.plan !== 'heli' && this.mode !== 'heli' && !this.q.mobile);
     this.monde.dome.position.copy(this.cam.position); this.sonoriser(p, L, O, met, dt, vit, this.coupeVue, now);
-    this.r.render(this.scene, this.cam); if (this.sujet !== null) this.surImage(p); this.pret = true;
+    this.cam.updateMatrixWorld(); const allumees = []; if (L) for (const [id, q] of L) { const v = this.voitures.get(id); if (v?.g.visible && q.etat < 3) allumees.push(v.g); } allumer(allumees, this.cam, met.nuit, this.q.mobile ? 2 : 4); this.image.expo = lerp(1.16, 1.35, met.nuit) + 0.22 * clamp(1 - Math.abs(met.soleil - 0.1) / 0.3, 0, 1) * (1 - met.nuit);
+    this.r.info.reset(); this.image.rendre(this.scene, this.cam); if (this.sujet !== null) this.surImage(p); this.pret = true;
   }
 }
