@@ -52,7 +52,7 @@ vec3 o=k*(.86+.5*(c.r-.5)+.4*(b.r-.5))*(1.-.12*use);o*=mix(.95,1.,smoothstep(.44
 float m=vP.x*10.,pl=max(raie(abs(vR.y)-.9,.011),raie(m,.075)*step(fract(vP.y*1.),.42));return mix(o,vec3(.74,.73,.69),pl*smoothstep(.3,.5,a.r+.35*c.r)*.92);}` : `
 float orn(){return exp(-pow((abs(vR.x)-.85)/.36,2.));}
 float cail(vec2 p,out float t){vec4 a=tex(p*2.2),c=tex(p*5.6);float dens=vR.z*(.42+.85*smoothstep(.5,.95,abs(vR.y))+.3*smoothstep(1.8,3.4,abs(vR.x)))*(1.-.9*orn());t=fract(a.r*7.+c.r*3.);return max(smoothstep(1.02-dens*.8,1.2-dens*.8,a.g+.25)*a.g,.45*smoothstep(1.05-dens*.75,1.3-dens*.75,c.g+.2)*c.g);}
-float hRoute(vec2 p){float t;return .026*cail(p,t)+.022*tex(p).r+.008*tex(p*3.6).r;}
+float hRoute(vec2 p){float t;return .019*cail(p,t)+.022*tex(p).r+.008*tex(p*3.6).r;}
 vec3 cRoute(vec3 k){vec4 a=tex(vP),b=tex(vP.yx*.2+.37),c=tex(vP*3.6);float t,q=cail(vP,t),r=orn();vec3 o=k*(1.02+.55*(a.r-.5)+.6*(b.r-.5)+.35*(c.r-.5));o*=1.-.13*r;o*=1.+.13*exp(-vR.x*vR.x*5.);
 o=mix(o,mix(k,vec3(dot(k,vec3(.33))),.45)*(.78+.55*t),smoothstep(.05,.4,q)*.6);return o;}`),
       `float bo=vR.w<=0.?0.:smoothstep(${g ? '.1,.32' : '.2,.8'},vR.w+(tex(vS.yx*.2+.37).r-.5)*${g ? '.35' : '1.5'}+(tex(vS).r-.5)*${g ? '.2' : '1.'});if(vR.w>=1.)bo=1.;vec3 te=cSol(vT,vS,vD);diffuseColor.rgb=mix(cRoute(diffuseColor.rgb),te,bo);`,

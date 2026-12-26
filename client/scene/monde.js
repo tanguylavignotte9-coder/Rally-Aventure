@@ -4,7 +4,8 @@ import * as T from 'three';
 import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger, dangerEn, creux } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
 import { Matieres, dose, GRAVIER } from './matieres.js';
-import { eclairer, U } from './eclairage.js';
+import { Horizon, OmbresLointaines } from './horizon.js';
+import { eclairer, ombrer, U } from './eclairage.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
 
@@ -31,7 +32,7 @@ export class Monde {
     this.mPierre = eclairer(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
     this.uV = { temps: { value: 0 }, vent: { value: 0.4 }, phase: { value: 0 } };
     this.planter();
-    this.ciel(); this.objets();
+    this.ciel(); this.objets(); this.horizon = new Horizon(route, this.g, qualite.mobile); this.ombres = new OmbresLointaines(this.g, qualite.mobile ? 500 : 2200, qualite.mobile ? 38 : qualite.beau ? 95 : 60);
   }
   detruire() { this.scene.remove(this.g); this.scene.remove(this.dome); this.mat.liberer(); this.g.traverse((o) => { o.geometry?.dispose(); }); }
 
@@ -72,19 +73,20 @@ export class Monde {
 
   // ---- Végétation : version détaillée près de la caméra, simplifiée au loin, petits détails au bord de la route ----
   planter() {
-    const m = this.q.mobile, F = nature(); this.decor = {}; this.portee = m ? { pres: 60, petit: 60, loin: 620 } : { pres: 135, petit: 125, loin: 1050 };
+    const m = this.q.mobile, F = nature(); this.decor = {}; this.portee = m ? { pres: 60, petit: 60, loin: 620 } : this.q.beau ? { pres: 190, petit: 175, loin: 1300 } : { pres: 135, petit: 125, loin: 1050 };
     const mat = (vent, plat, brin) => { const x = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: plat ? T.DoubleSide : T.FrontSide }); if (vent) { x.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uV); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float temps,vent,phase;').replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph=phase+instanceMatrix[3].x*.21+instanceMatrix[3].z*.17;float ba=(sin(temps*1.6+ph)+.45*sin(temps*3.9+ph*2.3)+.6)*vent*${vent.toFixed(3)}*max(transformed.y,0.);transformed.x+=ba;transformed.z+=ba*.4;`); }; x.customProgramCacheKey = () => 'vent' + vent; } return eclairer(x, { feuille: vent ? 0.16 : 0, herbe: brin }); };
     const faire = (g, x, cap, ombre) => { const o = new T.InstancedMesh(g, x, cap); o.count = 0; o.frustumCulled = false; o.castShadow = ombre; o.receiveShadow = true; o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); this.g.add(o); return o; };
-    for (const [t, f] of Object.entries(F)) { const x = mat(f.vent, f.petit || t === 'palmier' || t === 'roseaux', (f.petit && f.vent) || t === 'roseaux'); this.decor[t] = { petit: f.petit, pres: faire(f.pres, x, f.petit ? (m ? 700 : 2600) : m ? 160 : 520, !f.petit), loin: f.loin ? faire(f.loin, x, m ? 1100 : 3200, false) : null }; }
+    for (const [t, f] of Object.entries(F)) { const x = mat(f.vent, f.petit || t === 'palmier' || t === 'roseaux', (f.petit && f.vent) || t === 'roseaux'); this.decor[t] = { petit: f.petit, pres: faire(f.pres, x, f.petit ? (m ? 900 : this.q.beau ? 7500 : 4500) : m ? 160 : this.q.beau ? 900 : 520, !f.petit), loin: f.loin ? faire(f.loin, x, m ? 1100 : 3200, false) : null }; }
   }
   semer(cx, cz, x0, z0, H, w, pas, y0, a, b) {
     const R = this.route, out = {}, m = melange(R, x0 + TUILE / 2, {}), bio = BIOMES[m.t > 0.3 && hash2(cx, cz, 3) < m.t ? m.b2 : m.b], D = DECOR[bio.id], proche = a <= b, o = new T.Object3D();
     const lieux = this.sites.filter((l) => l.x > x0 - 40 && l.x < x0 + TUILE + 40 && l.z > z0 - 40 && l.z < z0 + TUILE + 40), veg = Math.max(m.veg, 0.28);
-    const nb = Math.round(veg * (this.q.mobile ? 30 : 78) * (proche ? 1.7 : 0.8)), np = proche ? Math.round(D.dens * (this.q.mobile ? 170 : 760)) : 0;
+    const nb = Math.round(veg * (this.q.mobile ? 48 : 125) * (proche ? 1.7 : 0.8)), np = proche ? Math.round(D.dens * (this.q.mobile ? 420 : this.q.beau ? 3400 : 2400)) : 0;
     for (let i = 0; i < nb + np; i++) {
       const petit = i >= nb, r = (k) => hash2(cx * 131 + i, cz * 57 + k, 77), bord = proche && (petit || i % 5 < 3); let x, z;
-      if (bord) { const k = Math.min(b, a + Math.floor(r(1) * (b - a + 1))), av = (r(4) - 0.5) * STEP, d = (R.HW[k] + (petit ? 0.45 + r(2) ** 1.9 * 32 : 4 + r(2) ** 1.7 * 42)) * (r(3) < 0.5 ? -1 : 1), co = Math.cos(R.TH[k]), si = Math.sin(R.TH[k]); x = R.X[k] - si * d + co * av; z = R.Z[k] + co * d + si * av; if (x < x0 || z < z0 || x >= x0 + TUILE || z >= z0 + TUILE) continue; } else { x = x0 + r(1) * TUILE; z = z0 + r(2) * TUILE; }
-      if (!petit && proche && noise2(x / 45, z / 45, 12) < -0.45) continue; if (petit && noise2(x / 11, z / 11, 14) < -0.25) continue;
+      if (bord) { const k = Math.min(b, a + Math.floor(r(1) * (b - a + 1))), av = (r(4) - 0.5) * STEP, d = (R.HW[k] + (petit ? 0.45 + r(2) ** 2.4 * 32 : 4 + r(2) ** 1.7 * 42)) * (r(3) < 0.5 ? -1 : 1), co = Math.cos(R.TH[k]), si = Math.sin(R.TH[k]); x = R.X[k] - si * d + co * av; z = R.Z[k] + co * d + si * av; if (x < x0 || z < z0 || x >= x0 + TUILE || z >= z0 + TUILE) continue; } else { x = x0 + r(1) * TUILE; z = z0 + r(2) * TUILE; }
+      // Bosquets et clairières : les éléments se regroupent au lieu de se répartir au hasard
+      if (petit ? 0.75 * noise2(x / 11, z / 11, 14) + 0.55 * noise2(x / 38, z / 38, 15) < (r(13) - 0.42) * 1.1 : 0.8 * noise2(x / 62, z / 62, 12) + 0.35 * noise2(x / 21, z / 21, 13) < (r(13) - 0.36) * 0.95) continue;
       let u = r(5); const L = petit ? D.petit : D.grand; let t = L[0][0]; for (const [n, p] of L) { t = n; if ((u -= p) < 0) break; }
       let dr = 1e9, kr = 0;
       if (proche) { let ok = true; const marge = petit ? 0.35 : t === 'buisson' || t === 'epineux' ? 3 : 4.8; for (let k = a; k <= b; k++) { const dx = x - R.X[k], dz = z - R.Z[k], d2 = dx * dx + dz * dz; if (d2 > 2500) continue; const l = R.HW[k] + marge + this.aire(k), e = Math.sqrt(d2) - R.HW[k]; if (d2 < l * l) { ok = false; break; } if (e < dr) { dr = e; kr = k; } } if (!ok) continue; }
@@ -93,14 +95,14 @@ export class Monde {
       if (Math.abs(H[k + 1] - H[k]) / pas > 0.7) continue; if (dr < 4.2) y = Math.max(y, R.Y[kr] - y0 + talus(dr));
       const gros = (t === 'rocher' || t === 'dalles' || t === 'piton') && r(8) > 0.86 ? 1.8 : 0, e = 0.65 + r(6) * 0.8 + gros;
       o.position.set(x - x0, y - (petit ? 0.03 : 0.12), z - z0); o.rotation.set(0, r(7) * 6.28, petit ? 0 : (r(10) - 0.5) * 0.08); if (COUCHES.has(t)) { const gx = (H[k + 1] - H[k]) / pas, gz = (H[k + w] - H[k]) / pas; if (t === 'souche' && Math.hypot(gx, gz) > 0.45) continue; o.quaternion.setFromUnitVectors(HAUT, vN.set(-gx, 1, -gz).normalize()).multiply(qN.setFromAxisAngle(HAUT, r(7) * 6.28)); } o.scale.set(e, e * (0.88 + r(11) * 0.28), e); o.updateMatrix();
-      const c = 0.82 + r(9) * 0.34, te = (r(12) - 0.5) * 0.14, S = (out[t] ??= { m: [], c: [] }); S.m.push(...o.matrix.elements); S.c.push(c * (1 + te), c, c * (0.95 - te));
+      const c = 0.82 + r(9) * 0.34, te = (r(12) - 0.5) * 0.14, S = (out[t] ??= { m: [], c: [], p: [] }); if (!petit) S.p.push((H[k + 1] - H[k]) / pas, (H[k + w] - H[k]) / pas, e); S.m.push(...o.matrix.elements); S.c.push(c * (1 + te), c, c * (0.95 - te));
     }
     for (const t in out) { out[t].m = new Float32Array(out[t].m); out[t].c = new Float32Array(out[t].c); }
     return out;
   }
   replanter() {
     this.px = this.ox; this.pz = this.oz; this.py = this.oy; this.uV.phase.value = (this.px * 0.21 + this.pz * 0.17) % 6.28318530718; const P = this.portee, liste = [];
-    for (const d of Object.values(this.decor)) { d.pres.count = 0; if (d.loin) d.loin.count = 0; }
+    for (const d of Object.values(this.decor)) { d.pres.count = 0; if (d.loin) d.loin.count = 0; } const OL = this.ombres; OL?.vider();
     const l = [...this.tuiles.values()].filter((m) => m.userData.decor).map((m) => [this.dist(m), m]).sort((a, b) => a[0] - b[0]);
     for (const [dt, m] of l) {
       if (dt > P.loin) break; const X = m.userData.x - this.px, Y = m.userData.y - this.py, Z = m.userData.z - this.pz;
@@ -108,11 +110,12 @@ export class Monde {
         const D = this.decor[t], S = m.userData.decor[t]; if (D.petit && dt > P.petit + 230) continue;
         for (let i = 0, n = S.c.length / 3; i < n; i++) {
           const q = i * 16, x = S.m[q + 12] + X, z = S.m[q + 14] + Z, d = Math.sqrt(x * x + z * z); let o, f = 1;
-          if (D.petit) { if (d > P.petit) continue; o = D.pres; f = smooth(P.petit, P.petit * 0.7, d); } else { o = d < P.pres ? D.pres : D.loin; if (o === D.pres && o.count >= o.instanceMatrix.count) o = D.loin; }
+          if (D.petit) { if (d > P.petit) continue; o = D.pres; f = smooth(P.petit, P.petit * 0.7, d); } else { o = d < P.pres ? D.pres : D.loin; if (o === D.pres && o.count >= o.instanceMatrix.count) o = D.loin; if (OL && d > 25 && d < 640) OL.poser(t, x, S.m[q + 13] + Y, z, S.p[i * 3 + 2], S.p[i * 3], S.p[i * 3 + 1]); }
           if (o.count >= o.instanceMatrix.count) continue; const A = o.instanceMatrix.array, k = o.count * 16; for (let c = 0; c < 11; c++) A[k + c] = S.m[q + c] * f; A[k + 11] = 0; A[k + 12] = x; A[k + 13] = S.m[q + 13] + Y; A[k + 14] = z; A[k + 15] = 1; const C_ = o.instanceColor.array; for (let c = 0; c < 3; c++) C_[o.count * 3 + c] = S.c[i * 3 + c]; o.count++;
         }
       }
     }
+    OL?.fini();
     for (const d of Object.values(this.decor)) for (const o of [d.pres, d.loin]) if (o) { o.visible = o.count > 0; for (const [a, n] of [[o.instanceMatrix, 16], [o.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, o.count) * n); a.needsUpdate = true; } }
   }
   dist(m) { return Math.hypot(m.userData.x + TUILE / 2 - this.ox, m.userData.z + TUILE / 2 - this.oz); }
@@ -325,7 +328,7 @@ export class Monde {
     const pointe = (a, e, v) => v.set(Math.cos(a), 0, 0.55).normalize().multiplyScalar(Math.sqrt(1 - e * e)).setY(e); pointe(aLune, eLune, S.lune.value); pointe(az, clamp(m.soleil * 1.05, -0.97, 0.97), S.soleil.value); const dir = pointe(luneux ? aLune : az, luneux ? eLune : el, new T.Vector3()), relais = smooth(0, 0.09, Math.abs(m.nuit - 0.9));
     this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#8fa9e6', '#fff0d8', jour)).lerp(new T.Color('#ff8f45'), bas * Math.sqrt(jour) * 0.75); this.soleil.intensity = lerp(0.75, 4.2, jour) * relais * (1 - couv * 0.74) * (1 - 0.65 * voile);
     this.hemi.color.copy(hor).lerp(haut, 0.4); this.hemi.groundColor.copy(mix('#161b2a', '#94785a', jour)); this.hemi.intensity = lerp(3.4, 1.95, jour) * (1 + couv * 0.75 + voile * 0.4) + this.eclair * 3; U.solC.value.copy(this.soleil.color).multiplyScalar(this.soleil.intensity * 0.32); this.dirSoleil = dir;
-    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of [this.mSol, ...this.mRoute, this.mLoin]) x.color.setScalar(1 - 0.3 * m.humide); U.hum.value = m.humide;
+    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of [this.mSol, ...this.mRoute, this.mLoin]) x.color.setScalar(1 - 0.3 * m.humide); U.hum.value = m.humide; const O = this.ombres.u; O.sol.value.copy(dir); O.force.value = 0.5 * clamp(this.soleil.intensity / 3, 0, 1) * (1 - couv * 0.6); this.derive = (this.derive ?? 0) + dt * (3 + 14 * (m.vent ?? 0.3)); ombrer(this.q.mobile ? 0 : 0.62 * jour * smooth(0.08, 0.3, couv) * smooth(0.95, 0.55, couv) * smooth(0, 0.2, m.soleil), this.ox, this.oz, this.derive * Math.cos(m.dir ?? 0), this.derive * Math.sin(m.dir ?? 0));
     this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(aN.set('#ffcf86').multiplyScalar(2.6), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; for (const g of this.poses.values()) if (g?.userData.lum) g.userData.lum.emissiveIntensity = 0.6 * m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
   }
 
@@ -341,6 +344,7 @@ export class Monde {
     for (const [M, lim, t] of [[this.tuiles, RAYON + 500, TUILE], [this.loin, RLOIN + 4000, LOIN]]) for (const [k, m] of M) if (Math.hypot(m.userData.x + t / 2 - x, m.userData.z + t / 2 - z) > lim) { this.oter(m); M.delete(k); this.sale = true; }
     if (this.px === undefined || (this.ox - this.px) ** 2 + (this.oz - this.pz) ** 2 > 700) this.sale = true;
     if (this.sale && (!this.tPlante || performance.now() - this.tPlante > 400 || immediat)) { this.sale = false; this.tPlante = performance.now(); this.replanter(); }
+    this.horizon.maj(x, y, z); if (this.px !== undefined) this.ombres.m.position.set(this.px - x, this.py - y, this.pz - z);
     const pos = (o) => o?.position.set(o.userData.x - x, o.userData.y - y, o.userData.z - z);
     for (const m of this.tuiles.values()) pos(m); for (const m of this.loin.values()) pos(m); for (const v of this.rubans.values()) { pos(v[0]); pos(v[1]); } for (const g of this.poses.values()) pos(g);
     if (this.px !== undefined) for (const d of Object.values(this.decor)) for (const o of [d.pres, d.loin]) o?.position.set(this.px - x, this.py - y, this.pz - z);
