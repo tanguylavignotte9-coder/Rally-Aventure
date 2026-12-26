@@ -21,5 +21,5 @@ export function moments(app) {
 }
 export function listeAgenda(app, L) {
   const ici = app.meta.phase === 'inscription' ? null : app.heureCourse();
-  return h('ul.agenda', {}, L.map((m) => h(`li.${m.genre}`, {}, h('b', {}, jourEtHeure(dateReelle(app, m.x))), h('span', {}, h('b', {}, m.titre), h('span.muet', {}, `, ${m.texte}`)), ici !== null && h('span.muet.petit', {}, m.x - ici < 0.1 ? 'bientôt' : `dans ${minutes(Math.max(600, Math.round((m.x - ici) * 6) * 600) / Math.max(1, app.meta.vitesse))}`))));
+  return h('ul.agenda', {}, L.map((m) => h('li', {}, h('b', {}, jourEtHeure(dateReelle(app, m.x))), h('span', {}, h('b', {}, m.titre), h('span.muet', {}, `, ${m.texte}`)), ici !== null && h('span.muet.petit', {}, m.x - ici < 0.1 ? 'bientôt' : `dans ${minutes(Math.max(600, Math.round((m.x - ici) * 6) * 600) / Math.max(1, app.meta.vitesse))}`))));
 }

@@ -1,4 +1,5 @@
 // Déroulé d'une course : inscriptions, départs, simulation en temps réel, classement, événements.
+import { Recit } from './recit.js';
 import { buildRoute, racingLine, empreinte, LIGNE_DEPART } from '../shared/route.js';
 import { rng, clamp } from '../shared/rng.js';
 import { Car, collisions, DT } from '../shared/car.js';
@@ -21,7 +22,7 @@ export class Race {
     this.seed = seed; this.onQuestion = onQuestion; this.photos = new Map(); this.onEvent = onEvent; this.onPhase = onPhase;
     this.route = racingLine(buildRoute(seed, longueurKm)); this.empreinte = empreinte(this.route);
     this.phase = 'inscription'; this.departPrevu = null; this.heureDepart = 12; this.t = 0; this.vitesse = 1; this.dette = 0;
-    this.inscrits = new Map(); this.cars = []; this.fil = []; this.ordre = new Map(); this.k = 0;
+    this.inscrits = new Map(); this.cars = []; this.fil = []; this.ordre = new Map(); this.k = 0; this.recit = new Recit();
   }
 
   // ---- Inscriptions ----
@@ -62,7 +63,7 @@ export class Race {
       if (this.k % 50 === 0 && performance.now() > fin) break;
     }
     if (this.vitesse > 1) this.dette = Math.min(this.dette, 2);
-    if (this.cars.every((c) => c.etat === 'fini')) { this.phase = 'fin'; this.finReelle = Date.now(); const g = this.classement()[0].car; this.evt(g, 'remporte la course !', 'arrivee'); this.onPhase?.(); }
+    if (this.cars.every((c) => c.etat === 'fini')) { this.recit.tour = 0; this.recit.suivre(this); this.phase = 'fin'; this.finReelle = Date.now(); const g = this.classement()[0].car; this.evt(g, 'remporte la course !', 'arrivee'); this.onPhase?.(); }
   }
   /** Météo sur la tête de course, annoncée à tous quand elle change vraiment. */
   annoncerMeteo() {
@@ -70,7 +71,7 @@ export class Race {
     const T = temps(meteo(this.route, c.s, this.heureActuelle)); if (T.gene && T.id !== this.ciel) { this.evt(null, `Météo : ${T.nom.toLowerCase()} sur la tête de course, km ${Math.round(c.s / 1000)}`, 'meteo'); this.tMeteo = this.t + 1800; } this.ciel = T.id;
   }
   surveiller() {
-    const C = this.cars; this.annoncerMeteo(); animer(this);
+    const C = this.cars; this.annoncerMeteo(); animer(this); this.recit.suivre(this);
     for (let a = 0; a < C.length; a++) for (let b = a + 1; b < C.length; b++) {
       const A = C[a], B = C[b], d = A.s - B.s; if (Math.abs(d) < 7 || A.etat === 'attente' || B.etat === 'attente') continue;
       const key = a * 64 + b, s = Math.sign(d), p = this.ordre.get(key); this.ordre.set(key, s);
@@ -84,7 +85,7 @@ export class Race {
   }
   evt(car, txt, type, autre) {
     const e = { t: Math.round(this.t), quand: Date.now(), id: car?.id ?? null, qui: car?.nom ?? null, txt, type, autre, km: car ? Math.round(car.s / 1000) : null };
-    this.fil.push(e); if (this.fil.length > 200) this.fil.shift(); this.onEvent?.(e);
+    this.fil.push(e); if (this.fil.length > 200) this.fil.shift(); this.recit.evenement(this, e); this.onEvent?.(e);
   }
 
   /** Temps de course d'une voiture quand elle est passée au point s. */
@@ -123,9 +124,11 @@ export class Race {
     return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: dixieme(ecart), pr: P.get(c.id).rang, pd: dixieme(P.get(c.id).delta), s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fu: fumee(c.e), to: tole(c.e), fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
   }
   /** Ce que chacun a pu voir depuis le départ : temps de passage réguliers et arrêts de toutes les équipes. */
-  suivi() { return { t: 'suivi', pas: SUIVI.pas, cars: this.cars.map((c) => ({ id: c.id, c: c.chrono.filter((_, k) => k % SUIVI.pas === 0).map(Math.round), h: c.haltes })) }; }
+  suivi() { return { t: 'suivi', pas: SUIVI.pas, cars: this.cars.map((c) => ({ id: c.id, c: c.chrono.filter((_, k) => k % SUIVI.pas === 0).map(Math.round), h: c.haltes })), faits: this.recit.faits }; }
   /** Change seulement quand le suivi a quelque chose de nouveau à montrer. */
-  cleSuivi() { return `${this.seed} ${this.cars.reduce((a, c) => a + Math.floor((c.chrono.length - 1) / SUIVI.pas) + 1000 * c.haltes.length, 0)}`; }
+  cleSuivi() { return `${this.seed} ${this.cars.reduce((a, c) => a + Math.floor((c.chrono.length - 1) / SUIVI.pas) + 1000 * c.haltes.length, 0)} ${this.recit.faits.length}`; }
+  /** Résultat à garder quand une autre course la remplace. */
+  resultat() { return this.phase !== 'fin' ? null : { depart: this.route.depart, arrivee: this.route.arrivee, classement: this.classement().map(({ car: c }, k) => ({ place: k + 1, nom: c.nom, joueur: c.joueur, fin: Math.round(c.tFin) })).filter((x) => x.place <= 3 || x.joueur) }; }
   detail(joueur) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;
     return { t: 'moi', id: c.id, e: { ...c.e, avarie: c.e.avarie && { k: c.e.avarie.k, avis: c.e.avarie.avis } }, dilemmes: c.dilemmes, effet: c.effet, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, attente: c.op.attente ? c.op.debut + c.op.attente : 0, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };

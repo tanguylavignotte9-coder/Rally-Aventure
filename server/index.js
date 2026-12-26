@@ -52,7 +52,9 @@ function prochainDepart() {
   while (d - Date.now() < 3600e3) d.setDate(d.getDate() + 1);
   return +d;
 }
+let derniere = null;
 function nouvelleCourse(seed = crypto.randomInt(1, 2 ** 31)) {
+  derniere = race?.resultat() ?? derniere;
   race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => { tous({ t: 'evt', e }); alerterEvenement(e); }, onPhase: () => publier(), onQuestion: (c, d) => alerter(c, d) });
   race.departPrevu = prochainDepart(); publier();
   for (const j of joignables()) if (!regarde(j)) prevenir(j, { titre: 'Nouvelle course', texte: `De ${race.route.depart} à ${race.route.arrivee}. Les inscriptions sont ouvertes.`, sujet: 'nouvelle' }, 6 * 3600, 'nouvelle');
@@ -82,8 +84,10 @@ function alerterDepart() {
 }
 function etatPour(ws) {
   const x = ws.joueur && race.inscrits.get(ws.joueur), c = ws.joueur && race.cars.find((q) => q.joueur === ws.joueur);
-  return { t: 'course', ...race.meta(), fil: [...race.fil.slice(-80), ...salon].sort((a, b) => a.quand - b.quand), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, cleAlertes: CLE_PUBLIQUE, maintenant: Date.now() };
+  return { t: 'course', ...race.meta(), fil: [...race.fil.slice(-80), ...salon].sort((a, b) => a.quand - b.quand), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, cleAlertes: CLE_PUBLIQUE, maintenant: Date.now(), derniere, presents: presents() };
 }
+const presents = () => [...new Set([...clients].map((c) => c.joueur).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+const direPresents = () => tous({ t: 'presents', L: presents() });
 const publier = () => { for (const c of clients) envoyer(c, etatPour(c)); };
 
 // ---- Comptes (en mémoire pendant le développement) ----
@@ -124,7 +128,7 @@ const wss = new WebSocketServer({ server: serveur, path: '/ws', maxPayload: 32 *
 wss.on('connection', (ws) => {
   if (clients.size >= 100) { ws.close(1013); return; }
   clients.add(ws); ws.vivant = true; ws.quota = 40;
-  ws.on('pong', () => (ws.vivant = true)); ws.on('close', () => clients.delete(ws)); ws.on('error', () => {});
+  ws.on('pong', () => (ws.vivant = true)); ws.on('close', () => { clients.delete(ws); if (ws.joueur) direPresents(); }); ws.on('error', () => {});
   envoyer(ws, etatPour(ws));
   ws.on('message', (data, binaire) => {
     if (binaire || --ws.quota < 0) return;
@@ -132,7 +136,7 @@ wss.on('connection', (ws) => {
     if (!m || typeof m !== 'object') return;
     let err = null, ok = null;
     try {
-      if (m.t === 'login') { const r = connexion(ws, m); if (r.erreur || r.perime) envoyer(ws, { t: 'refus', txt: r.erreur ?? null }); else { envoyer(ws, { t: 'jeton', jeton: r.jeton, pseudo: ws.joueur }); envoyer(ws, etatPour(ws)); } }
+      if (m.t === 'login') { const r = connexion(ws, m); if (r.erreur || r.perime) envoyer(ws, { t: 'refus', txt: r.erreur ?? null }); else { envoyer(ws, { t: 'jeton', jeton: r.jeton, pseudo: ws.joueur }); envoyer(ws, etatPour(ws)); direPresents(); } }
       else if (m.t === 'admin') err = commandeAdmin(ws, m);
       else if (m.t === 'visible') ws.cache = !m.oui;
       else if (!ws.joueur) err = 'Connecte-toi d’abord.';
@@ -162,7 +166,7 @@ setInterval(() => {
   if (race.phase === 'inscription' && race.departPrevu && Date.now() >= race.departPrevu) {
     if (race.inscrits.size) { const d = new Date(race.departPrevu); race.lancer(d.getHours() + d.getMinutes() / 60); } else { race.departPrevu = prochainDepart(); publier(); }
   }
-  if (race.phase === 'fin' && Date.now() - race.finReelle > 12 * 3600e3) nouvelleCourse();
+  if (race.phase === 'fin' && Date.now() - race.finReelle > COURSE.entracte * 3600e3) nouvelleCourse();
   if (race.phase === 'inscription') return;
   tous(race.live());
   for (const j of race.inscrits.keys()) { const r = race.presence(j, regarde(j)); if (r) for (const c of clients) if (c.joueur === j && !c.cache) envoyer(c, r); }

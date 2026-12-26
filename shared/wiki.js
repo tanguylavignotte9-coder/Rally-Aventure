@@ -8,7 +8,7 @@ import * as M from './model.js';
 import { TEMPS } from './weather.js';
 import { exposer } from './dilemmes.js';
 import { ECHELLES, QUALITES } from './echelles.js';
-import { COURSE, RESERVE, INCIDENTS, VARIATION, SERVICE, REPOS, REGLES_DEFAUT, CEDER, SOLEIL, CAUSES, ERREURS, RISQUES, CRANS, PARIS, METEO, AVARIES, AVIS, DILEMMES, CONSIGNES, SITUATIONS, RIVAL, RETOUR, TRACES, BOTS, VISIBLE, KG_LITRE, TERRAIN, DEPARTS, ALERTES, RYTHME_ALERTES, SUIVI } from './regles.js';
+import { COURSE, RESERVE, INCIDENTS, VARIATION, SERVICE, REPOS, REGLES_DEFAUT, CEDER, SOLEIL, CAUSES, ERREURS, RISQUES, CRANS, PARIS, METEO, AVARIES, AVIS, DILEMMES, CONSIGNES, SITUATIONS, RIVAL, RETOUR, TRACES, BOTS, VISIBLE, KG_LITRE, TERRAIN, DEPARTS, ALERTES, RYTHME_ALERTES, SUIVI, RECIT } from './regles.js';
 
 const nb = (v, dec = 0) => v.toFixed(dec).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
 const pc = (v, dec = 0) => `${nb(v * 100, dec)} %`;
@@ -240,6 +240,10 @@ export function pages({ route, meta = {} }) {
     { h: 'L’agenda' }, 'Dans « Préparer », partie « Plan de course », puis en haut de « Stratégie » : les bivouacs, la tombée de la nuit, le mauvais temps annoncé et l’arrivée, à l’heure de ta montre. Ces heures viennent de l’estimation et bougent avec la course.',
     { h: 'L’évolution des écarts' }, `L’onglet « Course » apparaît au départ. Il compare le temps de course de toutes les équipes tous les ${nb(SUIVI.pas)} km, départs décalés compensés : avec la meilleure passée au même endroit, ou avec toi. Un arrêt fait une marche. Pose le doigt ou la souris sur le graphique pour lire les écarts à cet endroit.`,
     { h: 'Les fiches des équipes' }, 'Touche une équipe pour voir ses arrêts, ses pneus et ce que son état laisse deviner de l’extérieur. Son plan, son usure et son carburant restent secrets, comme les tiens pour les autres.'], ['direct', 'strategie', 'bilan']);
+  page('recit', 'Suivre et organiser', 'Salon, temps forts et résultats', 'Avant, pendant et après la course, tous ensemble.', [
+    { h: 'Le salon' }, 'Avant le départ : le compte à rebours, les équipes inscrites, les joueurs connectés, les messages et le résultat de la course précédente.',
+    { h: 'Les temps forts' }, `Dans « Course », le récit étape par étape pour qui a manqué un moment : ${liste(['changements de tête', 'étapes gagnées', 'duels', 'coups durs', 'mauvais temps sur la tête de course', 'arrivées'])}. Une équipe doit rester en tête ${temps(RECIT.tete)} pour qu’on en parle, et un duel demande ${nb(RECIT.duel[0])} dépassements entre les mêmes voitures en ${temps(RECIT.duel[1])}. Touche les kilomètres pour voir l’endroit.`,
+    { h: 'Les résultats' }, `Quand tout le monde est arrivé, « Course » devient « Résultats » : podium, faits marquants, comparaison entre joueurs et récit complet, pour les spectateurs aussi. Le parcours suivant s’ouvre ${nb(COURSE.entracte)} h plus tard, ou quand l’organisateur le décide.`], ['ecarts', 'bilan', 'organiser']);
   page('son', 'Suivre et organiser', 'Le son', 'Ce que tu entends, et comment le régler.', [
     'Le son est coupé à ta première visite. Active-le dans « Direct », ou en touchant ton pseudo puis « Son ». Tes réglages restent sur cet appareil.',
     { h: 'Ce qu’on entend' }, { l: [['Moteur', 'chaque voiture a sa voix. Elle suit le régime et les changements de rapport calculés par la course, change au lever de pied, et un moteur très abîmé a des ratés.'], ['Pneus', 'chaque sol a son bruit, plus fort avec la vitesse. Sur goudron sec, une glisse crisse ; sur sol meuble, elle projette de la terre et des pierres.'], ['Châssis', 'les chocs de suspension, la tôle froissée qui cogne et le battement d’un pneu crevé.'], ['Eau et météo', 'gués, chemin mouillé, pluie, tonnerre, vent et sable.'], ['Lieux', 'animaux, public, bivouacs et écho des gorges et des montagnes.']] },

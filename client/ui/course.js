@@ -1,7 +1,9 @@
-// Vue « Course » : l'évolution des écarts et une fiche par équipe. Rien que ce que tout le monde peut voir depuis le bord du chemin.
+// Vue « Course » (« Salon » avant le départ, « Résultats » à la fin) : l'évolution des écarts et une fiche par équipe. Rien que ce que tout le monde peut voir depuis le bord du chemin.
 import { h, s, duree, minutes, heure, ecart as ecartFin, montrerBulle, cacherBulle } from '/util.js';
+import { creerSalon } from './salon.js';
+import { tempsForts, resultats } from './resultats.js';
 import { PNEUS } from '/shared/catalog.js';
-import { INCIDENTS } from '/shared/regles.js';
+import { INCIDENTS, COURSE } from '/shared/regles.js';
 
 const FUMEE = ['', 'vapeur sous le capot', 'fumée grise', 'fumée noire'], TOLE = ['', 'tôle froissée', 'tôle abîmée', 'carrosserie très abîmée'], MOI = '#ffc531', VISE = '#3987e5';
 const ecart = (e) => (e >= 0.05 && e < 60 ? `+0:${String(Math.round(e) % 60).padStart(2, '0')}` : ecartFin(e));
@@ -9,7 +11,7 @@ const rang = (k) => (k === 0 ? '1er' : `${k + 1}e`), duVoisin = (t) => (Math.abs
 
 export function vueCourse(el, app) {
   let mode = 'tete', vise = null, lignes = [], cle = ''; const v = (id) => app.meta.cars[id], graph = h('div.panneau.graph'), choix = h('div.segment'), liste = h('div.equipes'), titre = h('header.entete');
-  el.append(h('div.large.course', {}, titre, h('section', {}, h('div.rang', { style: 'margin-bottom:10px' }, h('h2', {}, 'L’évolution des écarts'), h('div.pousse', {}, choix)), graph), h('section', {}, h('h2', {}, 'Les équipes'), h('p.muet.petit', {}, 'Touche une équipe pour voir sa course et mettre sa courbe en valeur.'), liste)));
+  const salon = creerSalon(app), final = h('div.final'), recit = h('div'), course = h('div.large.course', {}, titre, final, h('section', {}, h('h2', {}, 'Les temps forts'), recit), h('section', {}, h('div.rang', { style: 'margin-bottom:10px' }, h('h2', {}, 'L’évolution des écarts'), h('div.pousse', {}, choix)), graph), h('section', {}, h('h2', {}, 'Les équipes'), h('p.muet.petit', {}, 'Touche une équipe pour voir sa course et mettre sa courbe en valeur.'), liste)); el.append(h('div.large', {}, salon.el), course);
   new ResizeObserver(() => app.vue === 'course' && tracer()).observe(graph);
 
   /** Écart de chaque équipe à chaque relevé, avec la meilleure passée au même endroit (ou avec la mienne). */
@@ -55,8 +57,9 @@ export function vueCourse(el, app) {
     L.cl.forEach((r, k) => { const l = lignes[k], c = v(r.id); l.r = r; l.rg.textContent = k + 1; l.i.style.background = c.couleur; l.nm.replaceChildren(h('b', {}, c.nom), c.joueur && c.joueur !== c.nom ? ` ${c.joueur}` : ''); l.et.textContent = `${c.joueur ? '' : 'Ordinateur. '}${situation(r)}`; l.ec.textContent = r.fin ? duree(r.fin) : ecart(r.e); l.el.classList.toggle('moi', r.id === app.meta.monId); l.b.setAttribute('aria-expanded', r.id === vise); });
     const n = JSON.stringify([vise, L.cl.findIndex((r) => r.id === vise), app.suivi?.cars.find((c) => c.id === vise)?.h.length, L.cl.find((r) => r.id === vise)?.dbl, Math.floor(L.T / 60)]); if (n === cle) return; cle = n; for (const l of lignes) l.f.replaceChildren(...(l.r.id === vise ? [fiche(l.r)] : []));
   }
-  function entete() { const L = app.live, moi = L?.cl.findIndex((r) => r.id === app.meta.monId) ?? -1; titre.replaceChildren(h('div', {}, h('h1', {}, 'La course'), h('p.muet', {}, moi < 0 ? 'Tu suis cette course en spectateur.' : L.cl[moi].e === null ? 'Ton équipe attend son départ.' : `Ton équipe est ${rang(moi)}${moi ? `, à ${duVoisin(L.cl[moi].e)} de la tête` : ''}.`))); }
-  const tout = () => { entete(); remplir(); tracer(); };
-  app.on('nouvelle', () => { vise = null; mode = 'tete'; lignes = []; }); app.on('live', () => { if (app.vue === 'course') { entete(); remplir(); } }); app.on('suivi', () => { if (app.vue === 'course') { cle = ''; remplir(); tracer(); } }); app.on('course', () => app.vue === 'course' && tout());
+  function entete() { const L = app.live, moi = L?.cl.findIndex((r) => r.id === app.meta.monId) ?? -1; const fin = app.meta.phase === 'fin'; titre.replaceChildren(h('div', {}, h('h1', {}, fin ? 'Résultats' : 'La course'), h('p.muet', {}, fin ? `${app.route.depart} → ${app.route.arrivee}. Le prochain parcours s’ouvre ${COURSE.entracte} h après la dernière arrivée.` : moi < 0 ? 'Tu suis cette course en spectateur.' : L.cl[moi].e === null ? 'Ton équipe attend son départ.' : `Ton équipe est ${rang(moi)}${moi ? `, à ${duVoisin(L.cl[moi].e)} de la tête` : ''}.`))); }
+  let vu = ''; function raconter() { const fin = app.meta.phase === 'fin' && app.live?.cl.every((r) => r.fin), c = `${app.meta.phase} ${fin} ${app.suivi?.faits.length} ${!!app.bilan}`; if (c === vu) return; vu = c; recit.replaceChildren(tempsForts(app)); final.replaceChildren(...(fin ? resultats(app).filter(Boolean) : [])); }
+  function tout() { const avant = app.meta.phase === 'inscription'; salon.el.hidden = !avant; course.hidden = avant; if (avant) return salon.montrer(); vu = ''; entete(); remplir(); raconter(); tracer(); }
+  app.on('nouvelle', () => { vise = null; mode = 'tete'; lignes = []; }); app.on('live', () => { if (app.vue === 'course') { entete(); remplir(); raconter(); } }); app.on('suivi', () => { if (app.vue === 'course') { cle = ''; remplir(); raconter(); tracer(); } }); app.on('course', () => app.vue === 'course' && tout());
   return { montrer: tout };
 }

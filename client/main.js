@@ -36,8 +36,8 @@ app.aller = (n) => {
   dessinerOnglets(); vues[n]?.montrer?.(); for (const k in vues) if (k !== n) vues[k]?.cacher?.();
 };
 function dessinerOnglets() {
-  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', ...(course ? ['course'] : []), 'wiki'];
-  $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? (app.moi?.etat === 'fini' ? 'Bilan' : 'Stratégie') : VUES[k][0], k === 'direct' && enAttente(app) && h('i.pastille', { role: 'img', 'aria-label': 'décision à prendre' }))));
+  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', 'course', 'wiki'];
+  $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? (app.moi?.etat === 'fini' ? 'Bilan' : 'Stratégie') : k === 'course' ? { inscription: 'Salon', course: 'Course', fin: 'Résultats' }[app.meta.phase] : VUES[k][0], k === 'direct' && enAttente(app) && h('i.pastille', { role: 'img', 'aria-label': 'décision à prendre' }))));
 }
 
 // ---- Connexion ----
@@ -55,6 +55,7 @@ function connecter() {
     else if (m.t === 'evt') { app.meta?.fil.push(m.e); if (app.meta?.fil.length > 600) app.meta.fil.shift(); recu(m.e); app.dire('evt', m.e); app.son?.evenement(m.e, app.meta.monId, app.meta.vitesse > 3); }
     else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); reprendreAlertes(app); }
     else if (m.t === 'bilan') { app.bilan = m; app.dire('bilan', m); }
+    else if (m.t === 'presents') { app.presents = m.L; app.dire('presents', m.L); }
     else if (m.t === 'suivi') { app.suivi = m; app.dire('suivi', m); }
     else if (m.t === 'retour') montrerRetour(app, m);
     else if (m.t === 'refus') { if (m.txt) app.dire('refus', m.txt); else { localStorage.removeItem('jeton'); portail('Le serveur a redémarré et les comptes ont été effacés. Recrée le tien pour continuer.'); } }
@@ -67,7 +68,7 @@ function recu(e) {
   if (!vus) { app.nonLus++; if (!bref) toast(`${e.qui} : ${e.txt}`); }
 }
 function recevoirCourse(m) {
-  const phase = app.meta?.phase; app.decalage = m.maintenant - Date.now(); app.meta = m;
+  const phase = app.meta?.phase; app.decalage = m.maintenant - Date.now(); app.meta = m; app.presents = m.presents;
   const nouvelle = graine !== m.seed;
   if (nouvelle) {
     graine = m.seed; app.route = racingLine(buildRoute(m.seed, m.longueurKm)); app.memeRoute = empreinte(app.route) === m.empreinte;
@@ -79,7 +80,7 @@ function recevoirCourse(m) {
   if (nouvelle || phase !== m.phase) app.vue = null;
   statut(); if (!m.moi) return; // rien ne s'affiche avant la connexion
   $('portail').hidden = true; $('chargement')?.remove(); for (const e of document.querySelectorAll('header,main')) e.inert = false;
-  if (!app.vue) app.aller(m.phase === 'inscription' ? 'parcours' : 'direct'); else dessinerOnglets();
+  if (!app.vue) app.aller({ inscription: 'parcours', course: 'direct', fin: 'course' }[m.phase]); else dessinerOnglets();
   $('compte').textContent = m.moi;
 }
 function statut() {

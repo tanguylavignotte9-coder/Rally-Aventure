@@ -350,3 +350,10 @@ test('course suivie : les arrêts et les écarts de tous sont publics, les secre
   const x = r.suivi(); assert.deepEqual(Object.keys(x.cars[0]).sort(), ['c', 'h', 'id']); assert.deepEqual(x.cars[0].h, [{ g: 'repos', km: Math.round(c.s / 1000), t: 100, d: 600, pn: null }]);
   const vu = Object.keys(r.live().cl[0]); for (const k of ['plan', 'fuel', 'usure', 'fatigue', 'dmg', 'avarie', 'e.fuel']) assert.ok(!vu.includes(k), k);
 });
+test('temps forts : une tête qui dure, un duel et des vainqueurs d’étape, sans changer la course', async () => {
+  const { RECIT } = await import('../shared/regles.js'), r = new Race({ seed: 5, longueurKm: 300 }); r.lancer(12); const F = () => r.recit.faits.map((f) => f.genre);
+  assert.deepEqual(F(), ['depart']); const [a, b] = r.cars, place = (c, i) => { c.etat = 'course'; c.tDepart = 0; c.s = 80000 - i * 1000; c.chrono = Array.from({ length: Math.floor(c.s / 1000) + 1 }, (_, k) => k * (50 + i)); };
+  r.t = 5000; r.cars.forEach(place); r.recit.suivre(r); assert.ok(!F().includes('tete')); r.t += RECIT.tete + 100; r.recit.suivre(r); assert.ok(F().includes('tete')); assert.ok(F().includes('etape'));
+  for (let k = 0; k < RECIT.duel[0]; k++) r.evt(k % 2 ? a : b, 'double', 'double', (k % 2 ? b : a).id); assert.equal(F().filter((g) => g === 'duel').length, 1);
+  r.evt(a, 'crève !', 'incident'); assert.ok(!F().includes('incident')); assert.equal(r.resultat(), null);
+});

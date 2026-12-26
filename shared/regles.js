@@ -4,6 +4,7 @@
 export const COURSE = {
   bots: 10,             // équipes gérées par l'ordinateur
   ecartDepart: 45,      // s entre deux départs
+  entracte: 12,         // h entre la dernière arrivée et l'ouverture de la course suivante
   longueurKm: 1800,
   heureDepart: '18:00', // si config.json n'en donne pas
   dureeVisee: 24,       // h, ordre de grandeur annoncé aux joueurs
@@ -89,6 +90,8 @@ export const SITUATIONS = {
  */
 export const ALERTES = { decision: ['Décision à prendre', 'ton équipage attend ta réponse', true], depart: ['Départ proche', 'peu avant le départ, inscrit ou non', true], arrivee: ['Arrivée', 'ta voiture franchit la ligne', true], incident: ['Gros incident', 'avarie, crevaison, sortie de route de ta voiture', false], message: ['Message d’un joueur', 'quelqu’un écrit à tous', false], nouvelle: ['Nouvelle course', 'un nouveau parcours est ouvert', false] };
 export const RYTHME_ALERTES = { avance: 1800, calme: 900 };
+/** Temps forts : tete : s en tête avant d'en parler ; duel : dépassements entre deux équipes, en tant de secondes. */
+export const RECIT = { tete: 900, duel: [3, 2700] };
 /** Relevés de la vue « Course » : un temps par équipe tous les tant de km. */
 export const SUIVI = { pas: 20 };
 /** Résumé au retour : absence : s de course sans regarder avant d'en proposer un ; lignes : événements montrés au plus. */
