@@ -163,7 +163,12 @@ function salissure(m, u, force = 1) {
   m.customProgramCacheKey = () => 'sale' + force; return eclairer(m);
 }
 const TERRE = ['#c99a5e', '#a89271', '#8f7a67', '#94552f', '#d0c3a6', '#7c7770'].map((c) => new T.Color(c)), BOUE = new T.Color('#4d3828');
-let halo = null, ombre = null;
+let halo = null; const ombres = new Map();
+/** Ombre de contact d'un modèle : douce sous la caisse, dense sous chaque pneu. l, w : taille du tapis en mètres ; cx : son centre. */
+function contact(l, w, cx, [xr, xv, , vo]) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'), tache = (px, pz, rx, rz, a, m) => { const X = ((px - cx) / l + 0.5) * 128, Y = (pz / w + 0.5) * 64; x.save(); x.translate(X, Y); x.scale((rx / l) * 128, (rz / w) * 64); const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(m, `rgba(0,0,0,${a * 0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(-1, -1, 2, 2); x.restore(); };
+  tache(cx, 0, l * 0.5, w * 0.48, 0.62, 0.5); for (const a of [xr, xv]) for (const b of [-vo, vo]) tache(a, b, 0.42, 0.27, 0.85, 0.35); return new T.CanvasTexture(c);
+}
 const rond = (f) => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); f(g); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); };
 
 export class Voiture3D {
@@ -176,7 +181,7 @@ export class Voiture3D {
     for (const [geo, m, o_] of [[P.pein, peinture, 1], [P.fixe, mat, 1], [P.detail, mat, 0], [P.phares, this.mPhare, 0], [P.feux, this.mFeu, 0], [P.verre, this.mVerre, 0]]) { const o = new T.Mesh(geo, m); o.castShadow = !!o_; o.receiveShadow = m !== this.mVerre; this.corps.add(o); if (geo === P.detail) this.detail = o; }
     const [xr, xv, r, vo] = P.f.roues; for (const x of [xv, xr]) for (const z of [-1, 1]) { const pv = new T.Group(), m = new T.Mesh(P.roue, pneus); m.castShadow = true; m.receiveShadow = true; pv.position.set(x, r, z * vo); pv.add(m); g.add(pv); this.roues.push({ pv, m, av: x > 0, r }); }
     // Ombre de contact sous la caisse
-    ombre ??= rond((d) => { d.addColorStop(0, 'rgba(0,0,0,.75)'); d.addColorStop(0.55, 'rgba(0,0,0,.5)'); d.addColorStop(1, 'rgba(0,0,0,0)'); }); const om = new T.Mesh(new T.PlaneGeometry((P.avant - P.arr) * 1.22, vo * 2.9), new T.MeshBasicMaterial({ map: ombre, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8 })); om.rotation.x = -Math.PI / 2; om.position.set((P.avant + P.arr) / 2, 0.05, 0); g.add(om);
+const lO = (P.avant - P.arr) * 1.22, wO = vo * 2.9, cO = (P.avant + P.arr) / 2; if (!ombres.has(c.type)) ombres.set(c.type, contact(lO, wO, cO, P.f.roues)); const om = new T.Mesh(new T.PlaneGeometry(lO, wO), new T.MeshBasicMaterial({ map: ombres.get(c.type), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8 })); om.rotation.x = -Math.PI / 2; om.position.set((P.avant + P.arr) / 2, 0.05, 0); g.add(om);
     // Halo de phares visible de loin
     halo ??= rond((d) => { for (let k = 0; k <= 10; k++) d.addColorStop(k / 10, `rgba(255,244,218,${((1 - k / 10) ** 3.2).toFixed(3)})`); });
     this.halo = new T.Sprite(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.halo.position.set(P.avant + 0.3, 1, 0); this.corps.add(this.halo);
@@ -188,7 +193,7 @@ export class Voiture3D {
   abimer(fl) { const plat = fl & 1; if (plat && !this.plat) this.crevee = Math.floor(Math.random() * 4); this.plat = plat; this.u.abime.value = ((fl >> 5) & 3) / 3; }
   maj(p, dt, nuit, cam) {
     const pas = Math.min(dt, 0.1); this.rot -= (p.v * pas * (p.accel || 1)) / this.roues[0].r;
-    const k = this.plat ? this.crevee : -1, av = k >= 0 ? (k < 2 ? 1 : -1) : 0, cote = k >= 0 ? (k & 1 ? 1 : -1) : 0; this.corps.rotation.set(-p.roulis + 0.032 * cote, 0, p.tangage - 0.022 * av); this.corps.position.y = p.assiette; for (const m of this.mats) m.envMapIntensity = lerp(0.6, 0.05, nuit);
+    const k = this.plat ? this.crevee : -1, av = k >= 0 ? (k < 2 ? 1 : -1) : 0, cote = k >= 0 ? (k & 1 ? 1 : -1) : 0; this.corps.rotation.set(-p.roulis + 0.032 * cote, 0, p.tangage - 0.022 * av); this.corps.position.y = p.assiette; for (const m of this.mats) m.envMapIntensity = lerp(0.62, 0.8, nuit);
     this.roues.forEach((w, i) => { w.m.rotation.z = this.rot; w.pv.rotation.y = w.av ? -p.volant : 0; w.pv.position.y = (i === k ? 0.76 : 1) * w.r + p.debat[i]; w.pv.scale.set(i === k ? 1.06 : 1, i === k ? 0.76 : 1, i === k ? 1.22 : 1); }); // à plat : le pneu s'écrase et s'élargit
     this.mFeu.color.set(p.frein > 0.08 ? '#ff2a14' : nuit > 0.3 ? '#a01208' : '#5a0d08').multiplyScalar(p.frein > 0.08 ? 2.2 : 1 + nuit); this.mPhare.color.set(nuit > 0.25 ? '#fff4d6' : '#cfd6d8').multiplyScalar(1 + 7 * nuit);
     const a = Math.cos(p.psi) * (cam.x - this.g.position.x) + Math.sin(p.psi) * (cam.z - this.g.position.z), d = Math.hypot(cam.x - this.g.position.x, cam.z - this.g.position.z) || 1; this.detail.visible = d < 170; const f = smooth(4, 11, d) * Math.max(0, a / d) ** 3 * (0.12 + 0.88 * nuit); this.halo.material.opacity = f * 0.8; this.halo.visible = f > 0.02; this.halo.scale.setScalar(1.5 + d * 0.016);
