@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { STEP, BIOMES, baseHeight, melange, LIGNE_DEPART, reliefDanger, dangerEn, creux } from '/shared/route.js';
 import { C, nature, DECOR } from './formes.js';
+import { Matieres, dose, GRAVIER } from './matieres.js';
 import { eclairer, U } from './eclairage.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
@@ -18,40 +19,21 @@ const BATI = new Set(['maison', 'kasbah', 'chalet', 'grange', 'silo', 'cabane', 
 const COUCHES = new Set(['souche', 'dalles', 'rocher', 'os', 'cailloux', 'pierre']), HAUT = new T.Vector3(0, 1, 0), vN = new T.Vector3(), qN = new T.Quaternion(), aN = new T.Color();
 const TUILE = 320, RAYON = 1500, LOIN = 2560, RLOIN = 15000;
 
-function textureChemin(goudron) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d'), im = x.createImageData(256, 512);
-  for (let j = 0; j < 512; j++) for (let i = 0; i < 256; i++) {
-    const u = Math.abs(i - 128) / 128, g = (hash2(i, j, 4) - 0.5) * (goudron ? 16 : 42) + noise2(i / 9, (j % 512) / 11, 5) * (goudron ? 5 : 17); let v = 222 + g;
-    if (!goudron) { v -= 40 * Math.exp(-(((u - 0.34) / 0.12) ** 2)) * (0.8 + 0.3 * noise2(i / 20, j / 30, 9)); v += 16 * Math.exp(-((u / 0.12) ** 2)); if (u > 0.86) v += 20 * hash2(i >> 2, j >> 2, 6) - 6; }
-    else { if (u > 0.86 && u < 0.895) v = 430; if (u < 0.022 && j % 256 < 118) v = 430; v -= 12 * Math.exp(-(((u - 0.45) / 0.14) ** 2)); }
-    const k = (j * 256 + i) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = Math.min(255, v); im.data[k + 3] = 255;
-  }
-  x.putImageData(im, 0, 0); const t = new T.CanvasTexture(c); t.wrapT = T.RepeatWrapping; t.wrapS = T.MirroredRepeatWrapping; t.anisotropy = 8; t.colorSpace = T.SRGBColorSpace; return t;
-}
 function toile(w, hh, f) { const c = document.createElement('canvas'); c.width = w; c.height = hh; f(c.getContext('2d'), w, hh); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; }
 
 export class Monde {
   constructor(route, scene, qualite) {
     this.route = route; this.scene = scene; this.q = qualite; this.g = new T.Group(); scene.add(this.g);
     this.ox = 0; this.oz = 0; this.tuiles = new Map(); this.loin = new Map(); this.rubans = new Map(); this.lieux = []; this.attente = [];
-    const grain = toile(256, 256, (x) => { const im = x.createImageData(256, 256); for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) { const k = (j * 256 + i) * 4, per = (f, s) => { const a = i / f, b = j / f, n = 256 / f, w = (q) => ((q % n) + n) % n, ia = Math.floor(a), ib = Math.floor(b), fa = a - ia, fb = b - ib; return lerp(lerp(hash2(w(ia), w(ib), s), hash2(w(ia + 1), w(ib), s), fa), lerp(hash2(w(ia), w(ib + 1), s), hash2(w(ia + 1), w(ib + 1), s), fa), fb); }; const v = 178 + 34 * per(32, 1) + 22 * per(8, 2) + 26 * hash2(i, j, 3) - (hash2(i >> 1, j >> 1, 8) > 0.985 ? 60 : 0); im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255; } x.putImageData(im, 0, 0); }); grain.wrapS = grain.wrapT = T.RepeatWrapping;
-    this.mSol = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, map: grain }); this.mSol.color.setScalar(1.45);
+    this.mat = new Matieres(qualite.mobile); this.mSol = this.mat.sol; this.mRoute = this.mat.route; this.mObst = this.mat.obstacle;
     this.mLoin = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     this.mLoin.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(position,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(length(vMonde.xz)<1180.) discard;'); }; eclairer(this.mLoin);
-    // Deux échelles de grain superposées : pas de motif répété visible de haut
-    this.mBas = this.mSol.clone(); Object.assign(this.mBas, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    for (const m of [this.mSol, this.mBas]) {
-      if (!qualite.mobile) { m.bumpMap = grain; m.bumpScale = 0.7; }
-      m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec3 g1=texture2D(map,vMapUv).rgb,g2=texture2D(map,vMapUv.yx*.175+.37).rgb;diffuseColor.rgb*=mix(g1,g2,.45)*(.72+.42*g2.r);'); }; eclairer(m);
-    }
-    this.mRoute = [false, true].map((g) => { const map = textureChemin(g); const m = new T.MeshStandardMaterial({ vertexColors: true, map, bumpMap: qualite.mobile ? null : map, bumpScale: g ? 0.4 : 1.5, roughness: g ? 0.88 : 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); if (g) m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nfloat blanc=smoothstep(.88,1.,texture2D(map,vMapUv).r);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.77,.73),blanc*.9);'); }; return eclairer(m); });
-    this.mObst = new T.MeshStandardMaterial({ vertexColors: true, map: this.mRoute[0].map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); eclairer(this.mObst);
     this.mPierre = eclairer(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
     this.uV = { temps: { value: 0 }, vent: { value: 0.4 }, phase: { value: 0 } };
     this.planter();
     this.ciel(); this.objets();
   }
-  detruire() { this.scene.remove(this.g); this.scene.remove(this.dome); this.g.traverse((o) => { o.geometry?.dispose(); }); }
+  detruire() { this.scene.remove(this.g); this.scene.remove(this.dome); this.mat.liberer(); this.g.traverse((o) => { o.geometry?.dispose(); }); }
 
   // ---- Hauteurs ----
   indexX(x) { const X = this.route.X; let a = 0, b = this.route.N - 1; while (a < b) { const m = (a + b) >> 1; if (X[m] < x) a = m + 1; else b = m; } return a; }
@@ -69,19 +51,20 @@ export class Monde {
   tuile(cx, cz, taille, loin) {
     const R = this.route, x0 = cx * taille, z0 = cz * taille; let [a, b] = this.bande(x0 - 62, x0 + taille + 62), route = false;
     if (!loin) { let i = a; while (i <= b && (R.Z[i] < z0 - 62 || R.Z[i] > z0 + taille + 62)) i++; while (b >= i && (R.Z[b] < z0 - 62 || R.Z[b] > z0 + taille + 62)) b--; a = i; route = a <= b; }
-    const n = loin ? 20 : route ? (this.q.mobile ? 56 : 80) : 24, pas = taille / n, w = n + 1, P = new Float32Array((w * w + 4 * w) * 3), NN = new Float32Array(P.length), UV = new Float32Array((P.length / 3) * 2), K = new Float32Array(P.length), H = new Float32Array(w * w), y0 = R.Y[Math.min(a, R.N - 1)];
+    const n = loin ? 20 : route ? (this.q.mobile ? 56 : 80) : 24, pas = taille / n, w = n + 1, P = new Float32Array((w * w + 4 * w) * 3), NN = new Float32Array(P.length), UV = new Float32Array((P.length / 3) * 2), K = new Float32Array(P.length), H = new Float32Array(w * w), DO = new Float32Array((P.length / 3) * 4), y0 = R.Y[Math.min(a, R.N - 1)];
     for (let j = 0, k = 0; j < w; j++) for (let i = 0; i < w; i++, k++) { const x = x0 + i * pas, z = z0 + j * pas; H[k] = (route ? this.hauteur(x, z, a, b) : baseHeight(R, x, z)) - y0 - (loin ? 14 : 0); }
     const m = {}; for (let j = 0, k = 0; j < w; j++) for (let i = 0; i < w; i++, k++) {
       const x = x0 + i * pas, z = z0 + j * pas; P[k * 3] = i * pas; P[k * 3 + 1] = H[k]; P[k * 3 + 2] = j * pas; UV[k * 2] = (i * pas) / 8; UV[k * 2 + 1] = (j * pas) / 8; melange(R, x, m);
       const gx = (H[j * w + Math.min(n, i + 1)] - H[j * w + Math.max(0, i - 1)]) / (2 * pas), gz = (H[Math.min(n, j + 1) * w + i] - H[Math.max(0, j - 1) * w + i]) / (2 * pas), pente = smooth(0.32, 0.75, Math.hypot(gx, gz)), nl = 1 / Math.hypot(gx, 1, gz), va = clamp(0.5 + 0.55 * noise2(x / 70, z / 70, 91) + 0.25 * noise2(x / 13, z / 13, 92), 0, 1), A = SOL[m.b], B = SOL[m.b2];
       const alt = H[k] + y0, roche = m.b === 4 || m.b === 2 ? 1 - m.t : m.b2 === 4 || m.b2 === 2 ? m.t : 0, strate = loin ? 1 : 1 + 0.17 * roche * pente * Math.sin(alt * 1.15 + 2 * noise2(x / 60, z / 60, 93)), neige = smooth(95, 150, H[k] + 35 * noise2(x / 160, z / 160, 94)) * smooth(110, 190, m.mont) * (1 - 0.75 * pente);
       NN[k * 3] = -gx * nl; NN[k * 3 + 1] = nl; NN[k * 3 + 2] = -gz * nl;
+      if (!loin) DO.set(dose(BIOMES[m.b].id, BIOMES[m.b2].id, m.t, pente, neige), k * 4);
       for (let c = 0; c < 3; c++) { const u = lerp(lerp(A[0][c], A[1][c], va), A[2][c], pente), v = lerp(lerp(B[0][c], B[1][c], va), B[2][c], pente); K[k * 3 + c] = lerp(lerp(u, v, m.t) * (0.93 + 0.14 * hash2(i, j, cx * 7 + cz)) * strate, [0.86, 0.89, 0.93][c] * 0.92, neige); }
     }
     // Jupes : cachent les fentes entre tuiles de résolutions différentes
     const I = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = j * w + i; I.push(q, q + w, q + 1, q + 1, q + w, q + w + 1); }
-    let q = w * w; for (const [f, inv] of [[(i) => i, 0], [(i) => n * w + i, 1], [(i) => i * w, 1], [(i) => i * w + n, 0]]) { for (let i = 0; i < w; i++) { const s = f(i); for (let c = 0; c < 3; c++) { P[(q + i) * 3 + c] = P[s * 3 + c]; K[(q + i) * 3 + c] = K[s * 3 + c]; NN[(q + i) * 3 + c] = NN[s * 3 + c]; } P[(q + i) * 3 + 1] -= loin ? 60 : 6; if (i < n) { const u = f(i), v = f(i + 1); inv ? I.push(u, q + i, v, v, q + i, q + i + 1) : I.push(u, v, q + i, v, q + i + 1, q + i); } } q += w; }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('color', new T.BufferAttribute(K, 3)); g.setAttribute('normal', new T.BufferAttribute(NN, 3)); g.setAttribute('uv', new T.BufferAttribute(UV, 2)); g.setIndex(I);
+    let q = w * w; for (const [f, inv] of [[(i) => i, 0], [(i) => n * w + i, 1], [(i) => i * w, 1], [(i) => i * w + n, 0]]) { for (let i = 0; i < w; i++) { const s = f(i); for (let c = 0; c < 3; c++) { P[(q + i) * 3 + c] = P[s * 3 + c]; K[(q + i) * 3 + c] = K[s * 3 + c]; NN[(q + i) * 3 + c] = NN[s * 3 + c]; } for (let c = 0; c < 4; c++) DO[(q + i) * 4 + c] = DO[s * 4 + c]; for (let c = 0; c < 2; c++) UV[(q + i) * 2 + c] = UV[s * 2 + c]; P[(q + i) * 3 + 1] -= loin ? 60 : 6; if (i < n) { const u = f(i), v = f(i + 1); inv ? I.push(u, q + i, v, v, q + i, q + i + 1) : I.push(u, v, q + i, v, q + i + 1, q + i); } } q += w; }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('color', new T.BufferAttribute(K, 3)); g.setAttribute('normal', new T.BufferAttribute(NN, 3)); if (!loin) { g.setAttribute('uvSol', new T.BufferAttribute(UV, 2)); g.setAttribute('doses', new T.BufferAttribute(DO, 4)); } g.setIndex(I);
     const mesh = new T.Mesh(g, loin ? this.mLoin : this.mSol); mesh.receiveShadow = !loin; mesh.userData = { x: x0, z: z0, y: y0 }; this.g.add(mesh);
     if (!loin) mesh.userData.decor = this.semer(cx, cz, x0, z0, H, w, pas, y0, route ? a : 1, route ? b : 0);
     return mesh;
@@ -138,21 +121,21 @@ export class Monde {
   ruban(n) {
     const R = this.route, NB = 50, a = n * NB, b = Math.min(R.N - 1, a + NB); if (a >= R.N - 1 || a < 0) return null;
     // Chaussée (7 colonnes), puis accotements gauche et droit, plaqués avec la texture du terrain
-    const prof = [[-1, 0.9], [-1, 0], [-0.5, 0], [0, 0], [0.5, 0], [1, 0], [1, 0.9], [-1, 5.2], [-1, 2.1], [-1, 0.9], [1, 0.9], [1, 2.1], [1, 5.2]], w = prof.length, bombe = [0, 0, -0.01, 0.03, -0.01], P = [], K = [], U = [], I = [[], [], []], x0 = R.X[a], z0 = R.Z[a], y0 = R.Y[a], m = {}, tx = Math.floor(x0 / 320) * 320, tz = Math.floor(z0 / 320) * 320;
+    const prof = [[-1, 0.9], [-1, 0], [-0.5, 0], [0, 0], [0.5, 0], [1, 0], [1, 0.9], [-1, 5.2], [-1, 2.1], [-1, 0.9], [1, 0.9], [1, 2.1], [1, 5.2]], w = prof.length, bombe = [0, 0, -0.01, 0.03, -0.01], P = [], K = [], U = [], KS = [], DO = [], PI = [], US = [], I = [[], []], x0 = R.X[a], z0 = R.Z[a], y0 = R.Y[a], m = {}, tx = Math.floor(x0 / 320) * 320, tz = Math.floor(z0 / 320) * 320;
     for (let i = a; i <= b; i++) {
       const c = [0, 0, 0]; let np = 0; for (let k = Math.max(0, i - 3); k <= Math.min(R.N - 1, i + 3); k++) if ((R.SF[k] === 5) === (R.SF[i] === 5)) { np++; for (let e = 0; e < 3; e++) c[e] += COUL_ROUTE[R.SF[k]][e]; }
-      const sx = -Math.sin(R.TH[i]), sz = Math.cos(R.TH[i]); melange(R, R.X[i], m); const S = SOL[m.b], S2 = SOL[m.b2], ai = this.aire(i) > 5;
+      const sx = -Math.sin(R.TH[i]), sz = Math.cos(R.TH[i]); melange(R, R.X[i], m); const S = SOL[m.b], S2 = SOL[m.b2], do_ = dose(BIOMES[m.b].id, BIOMES[m.b2].id, m.t, 0, 0), ai = this.aire(i) > 5;
       prof.forEach(([u, e], j) => {
-        const bas = j > 6, el = e > 0 && e < 5 ? e + 0.38 * noise1((i * STEP) / 7 + u * 50, 15 + (e > 1)) : e, d = u * R.HW[i] + Math.sign(u) * el, bord = clamp(e / 2.1, 0, 1), f = (i % 2 ? 1 : 0.985) * (1 - 0.5 * smooth(0.36, 0.7, R.RB[i]) * hash2(i, j, 83)), X = R.X[i] + sx * d, Z = R.Z[i] + sz * d, va = clamp(0.5 + 0.55 * noise2(X / 70, Z / 70, 91) + 0.25 * noise2(X / 13, Z / 13, 92), 0, 1);
+        const bas = j > 6, el = e > 0 && e < 5 ? e + 0.38 * noise1(i * 0.71 + u * 50, 15 + (e > 1)) : e, d = u * R.HW[i] + Math.sign(u) * el, bord = clamp(el / 2.1, 0, 1), f = (i % 2 ? 1 : 0.985) * (1 - 0.5 * smooth(0.36, 0.7, R.RB[i]) * hash2(i, j, 83)), X = R.X[i] + sx * d, Z = R.Z[i] + sz * d, va = clamp(0.5 + 0.55 * noise2(X / 70, Z / 70, 91) + 0.25 * noise2(X / 13, Z / 13, 92), 0, 1);
         P.push(X - x0, R.Y[i] - y0 + (ai ? -0.03 * e : e ? talus(e) : bombe[j] ?? 0), Z - z0);
-        for (let q = 0; q < 3; q++) K.push(lerp((c[q] / np) * 1.25 * f, lerp(lerp(S[0][q], S[1][q], va), lerp(S2[0][q], S2[1][q], va), m.t) * 1.16, bord) * (bas ? 0.8 : 1));
-        if (bas) U.push((X - tx) / 8, (Z - tz) / 8); else U.push(0.5 + u * 0.5 * (e ? 1.07 : 1) * 0.985, (i * STEP) / 9);
+        for (let q = 0; q < 3; q++) { K.push((c[q] / np) * f); KS.push(lerp(lerp(S[0][q], S[1][q], va), lerp(S2[0][q], S2[1][q], va), m.t)); }
+        US.push((X - tx) / 8, (Z - tz) / 8); U.push(d / 10, ((i - a) * STEP) / 10); DO.push(...do_); PI.push(d - R.LINE[i], d / R.HW[i], GRAVIER[R.SF[i]], j > 6 ? Math.max(0.01, bord) : e ? bord : 0);
       });
-      if (i < b) { const g = R.SF[i] === 5 ? 1 : 0; for (let j = 0; j < w - 1; j++) { if (j === 6 || j === 9) continue; const q = (i - a) * w + j; I[j > 6 ? 2 : g].push(q, q + 1, q + w, q + 1, q + w + 1, q + w); } }
+      if (i < b) { const g = R.SF[i] === 5 ? 1 : 0; for (let j = 0; j < w - 1; j++) { if (j === 6 || j === 9) continue; const q = (i - a) * w + j; I[g].push(q, q + 1, q + w, q + 1, q + w + 1, q + w); } }
     }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(K, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I.flat()); let o = 0; I.forEach((l, k) => { g.addGroup(o, l.length, k); o += l.length; }); g.computeVertexNormals();
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(K, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); for (const [n_, l, t] of [['uvSol', US, 2], ['terrain', KS, 3], ['doses', DO, 4], ['piste', PI, 4]]) g.setAttribute(n_, new T.Float32BufferAttribute(l, t)); g.setIndex(I.flat()); let o = 0; I.forEach((l, k) => { g.addGroup(o, l.length, k); o += l.length; }); g.computeVertexNormals();
     const N = g.attributes.normal, v = new T.Vector3(), v2 = new T.Vector3(); for (let i = 0; i <= b - a; i++) for (const [p, q] of [[0, 9], [6, 10]]) { v.fromBufferAttribute(N, i * w + p).add(v2.fromBufferAttribute(N, i * w + q)).normalize(); N.setXYZ(i * w + p, v.x, v.y, v.z); N.setXYZ(i * w + q, v.x, v.y, v.z); }
-    const mesh = new T.Mesh(g, [...this.mRoute, this.mBas]); mesh.receiveShadow = true; mesh.userData = { x: x0, y: y0, z: z0 }; this.g.add(mesh); return mesh;
+    const mesh = new T.Mesh(g, this.mRoute); mesh.receiveShadow = true; mesh.userData = { x: x0, y: y0, z: z0 }; this.g.add(mesh); return mesh;
   }
 
   // ---- Ouvrages : arches, bivouacs, balises, public ----
@@ -165,7 +148,7 @@ export class Monde {
     const degr = (f) => toile(64, 64, (x) => { const im = x.createImageData(64, 64); for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const k = (j * 64 + i) * 4; im.data.set([255, 255, 255, 255 * clamp(f((i - 31.5) / 32, (j - 31.5) / 32), 0, 1)], k); } x.putImageData(im, 0, 0); });
     this.mPool = new T.MeshBasicMaterial({ map: degr((x, y) => (1 - Math.hypot(x, y)) ** 1.6), color: '#ffd9a0', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }); this.modeles.pool = new T.PlaneGeometry(17, 17).rotateX(-Math.PI / 2); this.garde.add(this.modeles.pool);
     this.mEau = new T.MeshStandardMaterial({ map: degr((x, y) => 3 * (1 - Math.max(Math.abs(x), Math.abs(y))) + 0.4 * noise2(x * 6, y * 6, 3)), color: '#38433a', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8, depthWrite: false, envMap: this.q.env ?? null, polygonOffset: true, polygonOffsetFactor: -4 }); this.mCrue = this.mEau.clone(); this.mCrue.color.set('#6b5236'); this.mCrue.opacity = 0.96; this.mCrue.roughness = 0.55; this.mCrue.envMapIntensity = 0.12; eclairer(this.mEau); eclairer(this.mCrue); this.mFil = new T.LineBasicMaterial({ color: '#2a2c2d', transparent: true, opacity: 0.7 });
-    this.partages = new Set([...this.mRoute, this.mSol, this.mBas, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mCrue, this.mFil, this.mObst, this.mPierre]);
+    this.partages = new Set([...this.mat.liste, this.mLoin, ...Object.values(this.mats), this.mLum, this.mFeu, this.mPool, this.mEau, this.mCrue, this.mFil, this.mPierre]);
     this.tournants = new Set();
     this.lieux = [{ s: LIGNE_DEPART, k: 'arche', t: 'DÉPART' }, { s: R.total - 12, k: 'arche', t: 'ARRIVÉE' }, ...R.secteurs.slice(1).map((q) => ({ s: q.s0, k: R.bivouacs.some((b) => b.secteur === q.i) ? 'bivouac' : 'arche', t: R.bivouacs.some((b) => b.secteur === q.i) ? q.nom.toUpperCase() : `PASSAGE ${q.i}` }))];
     this.lieux.forEach((l) => (l.i = clamp(Math.round(l.s / STEP), 0, R.N - 1)));
@@ -263,7 +246,7 @@ export class Monde {
     const R = this.route, v = this.vie; if (!v?.passees) return null; const c = { hum: v.hum, passees: v.passees(a * STEP) }, P = [], K = [], U = [], I = [], H = [0.45, 0.4, 0.32];
     for (const cote of [-0.85, 0.85]) for (let i = a; i <= b; i++) {
       const f = this.aire(i) || dangerEn(R, i) ? 0 : creux(R.SF[i], c) * 7.5, coul = COUL_ROUTE[R.SF[i]], n = P.length / 3;
-      for (const [e, o] of [[-0.42, 0], [-0.16, 1], [0.16, 1], [0.42, 0]]) { const d = clamp(R.LINE[i] + cote + e + 0.12 * noise1(i / 3, 17 + cote), -R.HW[i], R.HW[i]), p = this.chaussee(i * STEP, d); P.push(p[0] - base.x, p[1] + (o ? 0.008 : 0.02) - base.y, p[2] - base.z); U.push(d / 9, (i * STEP) / 9); for (let q = 0; q < 3; q++) K.push(coul[q] * H[q] * (0.85 + 0.3 * hash2(i, q, 5))); K.push(o * Math.min(0.85, f)); }
+      for (const [e, o] of [[-0.42, 0], [-0.16, 1], [0.16, 1], [0.42, 0]]) { const d = clamp(R.LINE[i] + cote + e + 0.12 * noise1(i / 3, 17 + cote), -R.HW[i], R.HW[i]), p = this.chaussee(i * STEP, d); P.push(p[0] - base.x, p[1] + (o ? 0.008 : 0.02) - base.y, p[2] - base.z); U.push(d / 10, ((i - a) * STEP) / 10); for (let q = 0; q < 3; q++) K.push(coul[q] * H[q] * (0.85 + 0.3 * hash2(i, q, 5))); K.push(o * Math.min(0.85, f)); }
       if (i < b) for (let j = 0; j < 3; j++) I.push(n + j, n + j + 1, n + j + 4, n + j + 1, n + j + 5, n + j + 4);
     }
     if (!K.some((x, k) => k % 4 === 3 && x > 0.03)) return null;
@@ -279,13 +262,13 @@ export class Monde {
   /** Danger dessiné sur la chaussée, avec le relief exact que rencontrent les suspensions : creux sombres, crêtes claires. */
   obstacle(d, base) {
     const R = this.route, i = Math.round(d.s / STEP), hw = R.HW[i], g = new T.Group(), A = 0.05 + 0.035 * d.niveau, w = d.w ? d.w / 2 : hw, c0 = d.c ?? 0, pu = this.q.mobile ? 0.5 : 0.28, pd = this.q.mobile ? 0.4 : 0.24, nu = Math.ceil(d.len / pu), nd = Math.ceil((2 * w) / pd), P = [], K = [], U = [], I = [], T0 = COUL_ROUTE[R.SF[i]], ral = d.type === 'Ralentisseur';
-    const fonce = { ornieres: 0.3, nids: 0.22, saignee: 0.34, affaisse: 0.3, pierres: 0.66, sable: 1.2, bosse: 0.72, marche: 0.55, racines: 0.6 }[d.forme], clair = { sable: 1.6, bosse: 1.5, marche: 1.4 }[d.forme] ?? 1.3, teinte = { sable: COUL_ROUTE[0], racines: C('#6b4a30') }[d.forme];
+    const fonce = { ornieres: 0.2, nids: 0.12, saignee: 0.2, affaisse: 0.22, pierres: 0.66, sable: 1.2, bosse: 0.72, marche: 0.55, racines: 0.6 }[d.forme], clair = { sable: 1.6, bosse: 1.5, marche: 1.4 }[d.forme] ?? 1.3, teinte = { sable: COUL_ROUTE[0], racines: C('#6b4a30') }[d.forme];
     for (let a = 0; a <= nu; a++) for (let b = 0; b <= nd; b++) {
-      const u = (a / nu) * d.len, e = c0 + (b / nd - 0.5) * 2 * w, h = reliefDanger(d, u, e), p = this.chaussee(d.s + u, e); P.push(p[0] - base.x, p[1] + h + 0.012 - base.y, p[2] - base.z); U.push(0.5 + (e / hw) * 0.4925, (d.s + u) / 9);
+      const u = (a / nu) * d.len, e = c0 + (b / nd - 0.5) * 2 * w, h = reliefDanger(d, u, e), p = this.chaussee(d.s + u, e); P.push(p[0] - base.x, p[1] + h + 0.012 - base.y, p[2] - base.z); U.push(e / 10, ((d.s % 250) + u) / 10);
       const bord = smooth(0, 0.45, w - Math.abs(e - c0)) * smooth(0, 0.6, Math.min(u, d.len - u)), n = 0.9 + 0.2 * hash2(a, b, d.k), m = d.len / 2;
       // Les formes en travers ne marquent que près d'elles-mêmes ; les autres salissent toute leur emprise
       const pres = d.forme === 'saignee' ? smooth(1.7, 0.7, Math.abs(u - m - 0.12 * e)) : d.forme === 'bosse' ? smooth(0, 0.25, h / A) : d.forme === 'marche' ? smooth(m - 1.1, m - 0.8, u) * (1 - smooth(m + 0.4, d.len, u)) : d.forme === 'racines' ? smooth(0.08, 0.4, h / A) : 1;
-      const f = lerp(fonce, clair, d.forme === 'marche' ? smooth(m - 0.45, m - 0.25, u) : clamp(h / (A * (d.forme === 'bosse' ? 1.5 : 1)), 0, 1)) * n, bande = ral && h > A * 0.25 ? (Math.floor((e + 50) / 0.7) % 2 ? C('#e9b92c') : C('#26282a')) : null;
+      const f = lerp(fonce, clair * 1.08, d.forme === 'marche' ? smooth(m - 0.45, m - 0.25, u) : clamp(h / (A * (d.forme === 'bosse' ? 1.5 : 1)), 0, 1)) * n, bande = ral && h > A * 0.25 ? (Math.floor((e + 50) / 0.7) % 2 ? C('#e9b92c') : C('#26282a')) : null;
       for (let q = 0; q < 3; q++) K.push(bande ? bande[q] : (teinte ? teinte[q] : T0[q]) * f); K.push(bord * pres * (d.forme === 'pierres' ? 0.6 : 0.95));
       if (a < nu && b < nd) { const q = a * (nd + 1) + b; I.push(q, q + 1, q + nd + 1, q + 1, q + nd + 2, q + nd + 1); }
     }
@@ -340,9 +323,9 @@ export class Monde {
     // Le soleil traverse le ciel le jour, la lune la nuit ; l'éclairage passe de l'un à l'autre quand les deux sont faibles
     const az = ((m.heure - 6) / 14) * Math.PI, el = clamp(m.soleil * 1.05, 0.09, 0.97), aLune = Math.PI * (0.12 + 0.076 * ((m.heure + 4) % 24)), eLune = 0.28 + 0.4 * Math.sin(clamp(((m.heure + 4) % 24) / 10, 0, 1) * Math.PI), luneux = m.nuit > 0.9;
     const pointe = (a, e, v) => v.set(Math.cos(a), 0, 0.55).normalize().multiplyScalar(Math.sqrt(1 - e * e)).setY(e); pointe(aLune, eLune, S.lune.value); pointe(az, clamp(m.soleil * 1.05, -0.97, 0.97), S.soleil.value); const dir = pointe(luneux ? aLune : az, luneux ? eLune : el, new T.Vector3()), relais = smooth(0, 0.09, Math.abs(m.nuit - 0.9));
-    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#8fa9e6', '#fff0d8', jour)).lerp(new T.Color('#ff8f45'), bas * Math.sqrt(jour) * 0.75); this.soleil.intensity = lerp(0.75, 4.5, jour) * relais * (1 - couv * 0.74) * (1 - 0.65 * voile);
-    this.hemi.color.copy(hor).lerp(haut, 0.4); this.hemi.groundColor.copy(mix('#161b2a', '#7d6448', jour)); this.hemi.intensity = lerp(3.4, 1.45, jour) * (1 + couv * 0.75 + voile * 0.4) + this.eclair * 3; U.solC.value.copy(this.soleil.color).multiplyScalar(this.soleil.intensity * 0.32); this.dirSoleil = dir;
-    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of this.mRoute) { x.color.setScalar(1 - 0.3 * m.humide); } this.mSol.color.setScalar(1.45 * (1 - 0.3 * m.humide)); this.mBas.color.copy(this.mSol.color); this.mLoin.color.setScalar(1 - 0.3 * m.humide);
+    this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#8fa9e6', '#fff0d8', jour)).lerp(new T.Color('#ff8f45'), bas * Math.sqrt(jour) * 0.75); this.soleil.intensity = lerp(0.75, 4.2, jour) * relais * (1 - couv * 0.74) * (1 - 0.65 * voile);
+    this.hemi.color.copy(hor).lerp(haut, 0.4); this.hemi.groundColor.copy(mix('#161b2a', '#94785a', jour)); this.hemi.intensity = lerp(3.4, 1.95, jour) * (1 + couv * 0.75 + voile * 0.4) + this.eclair * 3; U.solC.value.copy(this.soleil.color).multiplyScalar(this.soleil.intensity * 0.32); this.dirSoleil = dir;
+    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of [this.mSol, ...this.mRoute, this.mLoin]) x.color.setScalar(1 - 0.3 * m.humide); U.hum.value = m.humide;
     this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(aN.set('#ffcf86').multiplyScalar(2.6), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; for (const g of this.poses.values()) if (g?.userData.lum) g.userData.lum.emissiveIntensity = 0.6 * m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
   }
 

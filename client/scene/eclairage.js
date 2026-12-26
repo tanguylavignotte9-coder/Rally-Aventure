@@ -4,7 +4,7 @@ import * as T from 'three';
 
 export const NB_PHARES = 4;
 /** Valeurs partagées par tous les matériaux, mises à jour une fois par image. */
-export const U = { phN: { value: 0 }, phP: { value: Array.from({ length: NB_PHARES }, () => new T.Vector3()) }, phD: { value: Array.from({ length: NB_PHARES }, () => new T.Vector3(1, 0, 0)) }, phC: { value: new T.Color('#fff0d2') }, solC: { value: new T.Color() } };
+export const U = { phN: { value: 0 }, phP: { value: Array.from({ length: NB_PHARES }, () => new T.Vector3()) }, phD: { value: Array.from({ length: NB_PHARES }, () => new T.Vector3(1, 0, 0)) }, phC: { value: new T.Color('#fff0d2') }, solC: { value: new T.Color() }, hum: { value: 0 } };
 
 const DECL = `#include <common>\nuniform int phN;uniform vec3 phP[${NB_PHARES}],phD[${NB_PHARES}],phC,solC;
 vec3 phares(vec3 p,vec3 n){float s=0.;for(int i=0;i<${NB_PHARES};i++){if(i>=phN)break;vec3 r=p-phP[i];float d=length(r);if(d>140.)continue;r/=max(d,.01);float c=dot(r,phD[i]);if(c<.6)continue;
