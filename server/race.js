@@ -9,7 +9,7 @@ import { nettoyerPlan, PANNES } from '../shared/model.js';
 import { meteo, temps } from '../shared/weather.js';
 import { REPONSES } from '../shared/dilemmes.js';
 import { estimer } from '../shared/estimate.js';
-import { COURSE, DEPARTS, RETOUR, VISIBLE } from '../shared/regles.js';
+import { COURSE, DEPARTS, RETOUR, VISIBLE, SUIVI } from '../shared/regles.js';
 
 const seuils = (L, v) => L.reduce((a, x) => a + (v >= x ? 1 : 0), 0);
 /** État visible, sur deux bits chacun : fumée et tôle. Une avarie de moteur ou de refroidissement fume toujours un peu. */
@@ -120,8 +120,12 @@ export class Race {
   }
   live() {
     const P = this.piste(), dixieme = (x) => (x === null ? null : Math.round(x * 10) / 10);
-    return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: dixieme(ecart), pr: P.get(c.id).rang, pd: dixieme(P.get(c.id).delta), s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
+    return { t: 'live', T: Math.round(this.t), v: this.vitesse, cl: this.classement().map(({ car: c, ecart }) => ({ id: c.id, e: dixieme(ecart), pr: P.get(c.id).rang, pd: dixieme(P.get(c.id).delta), s: Math.round(c.s), et: ETATS[c.etat], op: c.op?.genre, reste: c.op ? Math.round(c.finOp - this.t) : 0, pn: c.e.pneu, cr: c.e.creve, fu: fumee(c.e), to: tole(c.e), fin: c.tFin, arr: Math.round(c.tArret), dbl: c.nbDoubles, vm: Math.round(c.vmaxVue * 3.6) })) };
   }
+  /** Ce que chacun a pu voir depuis le départ : temps de passage réguliers et arrêts de toutes les équipes. */
+  suivi() { return { t: 'suivi', pas: SUIVI.pas, cars: this.cars.map((c) => ({ id: c.id, c: c.chrono.filter((_, k) => k % SUIVI.pas === 0).map(Math.round), h: c.haltes })) }; }
+  /** Change seulement quand le suivi a quelque chose de nouveau à montrer. */
+  cleSuivi() { return `${this.seed} ${this.cars.reduce((a, c) => a + Math.floor((c.chrono.length - 1) / SUIVI.pas) + 1000 * c.haltes.length, 0)}`; }
   detail(joueur) {
     const c = this.cars.find((x) => x.joueur === joueur); if (!c) return null;
     return { t: 'moi', id: c.id, e: { ...c.e, avarie: c.e.avarie && { k: c.e.avarie.k, avis: c.e.avarie.avis } }, dilemmes: c.dilemmes, effet: c.effet, etat: c.etat, op: c.op && { genre: c.op.genre, nom: c.op.nom, fin: c.finOp, attente: c.op.attente ? c.op.debut + c.op.attente : 0, op: c.op.op }, stop: c.stop && { genre: c.stop.genre, s: c.stop.s }, demande: c.demande ?? null, ordre: c.ordre, al: c.allure(this), c: { ...c.c, temp: Math.round(c.c.temp) }, dens: c.dens || 0, bloque: c.bloque?.id ?? null, passages: c.passages, journal: c.journal.slice(-40), s: c.s, tDepart: c.tDepart };

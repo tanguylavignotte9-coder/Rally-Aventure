@@ -83,6 +83,14 @@ export const SITUATIONS = {
   ciel: ['Le ciel se gâte devant', 'Passer plus tôt ou plus tard change parfois tout, parfois rien : la prévision se trompe.'],
   malade: ['Un équipier malade', 'Personne ne sait combien de temps cela durera.'],
 };
+/**
+ * Alertes sur téléphone, au choix de chaque appareil : [nom, quand, active au départ]. avance : s avant le départ ; calme : s entre deux alertes
+ * du même genre, pour les incidents et les messages.
+ */
+export const ALERTES = { decision: ['Décision à prendre', 'ton équipage attend ta réponse', true], depart: ['Départ proche', 'peu avant le départ, inscrit ou non', true], arrivee: ['Arrivée', 'ta voiture franchit la ligne', true], incident: ['Gros incident', 'avarie, crevaison, sortie de route de ta voiture', false], message: ['Message d’un joueur', 'quelqu’un écrit à tous', false], nouvelle: ['Nouvelle course', 'un nouveau parcours est ouvert', false] };
+export const RYTHME_ALERTES = { avance: 1800, calme: 900 };
+/** Relevés de la vue « Course » : un temps par équipe tous les tant de km. */
+export const SUIVI = { pas: 20 };
 /** Résumé au retour : absence : s de course sans regarder avant d'en proposer un ; lignes : événements montrés au plus. */
 export const RETOUR = { absence: 900, lignes: 40 };
 /** Ordre préparé pour un bivouac : ce que fait l'équipage selon ce qu'il y trouve, sans attendre de réponse. */

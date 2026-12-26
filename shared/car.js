@@ -30,6 +30,7 @@ export class Car {
     this.aide = 0; this.tBloque = 0; this.tTravers = 0; this.prochCrev = -Math.log(1 - rand()); this.cumCrev = 0;
     this.prochAv = -Math.log(1 - rand()); this.cumAv = 0; this.tRampe = 0; this.dilemmes = []; this.effet = null; this.tPouss = 0; this.finPouss = 0; this.bivDit = -1; this.dernierBiv = -1; this.malade = null; this.prochMal = -Math.log(1 - rand()); this.tGuet = 600; this.finLent = { crue: 0, ciel: 0 };
     this.chrono = []; this.passages = []; this.tArret = 0; this.journal = []; this.vmaxVue = 0; this.nbDoubles = 0;
+    this.haltes = []; // arrêts terminés, visibles de tous : { g, km, t, d, pn }
     this.compte = {}; this.attendu = { crevaison: 0, avarie: 0, erreur: 0 }; this.nbSorties = 0; this.nbTetes = 0; this.kmMouilles = 0; // pour le bilan : [nombre, secondes] par arrêt, et incidents attendus en moyenne avec ces risques
   }
 
@@ -229,6 +230,7 @@ export class Car {
     else if (g === 'avarie' && e.avarie) { const o = M.PANNES[e.avarie.k].organe; e.dmg[o] = Math.min(e.dmg[o], INCIDENTS.avarie.cible); e.avarie = null; }
     else if (g === 'panne') e.fuel = Math.min(this.f.res, INCIDENTS.panne.litres);
     else if (g === 'repos' || g === 'attente') e.fatigue *= Math.exp(-INCIDENTS[g].base / 60 / REPOS.constante);
+    this.haltes.push({ g, km: Math.round(this.s / 1000), t: Math.round(this.op.debut), d: Math.round(R.t - this.op.debut), pn: g === 'bivouac' && this.op.op.pneu >= 0 ? e.pneu : null });
     if (g !== 'erreur' && g !== 'enlise') e.pr = this.pressionVoulue(R); // tout arrêt laisse le temps de régler les pneus
     this.aide = R.t + (this.op.cote ? 50 : 25); // on pousse pour repartir
     if (g === 'enlise' && !this.op.cote) { if (++this.sauve > 3) { this.sauve = 0; this.placer(R, this.s, clamp(this.d, 1 - R.route.HW[this.i], R.route.HW[this.i] - 1)); R.nbSecours = (R.nbSecours || 0) + 1; } else this.man = { sens: -1, s: this.s, l: 0, t: 0 }; }

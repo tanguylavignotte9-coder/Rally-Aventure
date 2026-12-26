@@ -34,6 +34,7 @@ export function vueDirect(el, app) {
     cams.replaceChildren(...[h('select', { 'aria-label': 'Caméra', onchange: (e) => { if (tele) tele.mode = e.target.value; } }, CAMS.map(([k, n]) => h('option', { value: k, selected: (tele?.mode ?? 'auto') === k }, n))), ...CAMS.map(([k, n]) => h('button.cam', { 'aria-pressed': (tele?.mode ?? 'auto') === k, onclick: () => { if (tele) tele.mode = k; dessinerCams(); } }, n)), app.meta.monId !== null && h('button', { 'aria-pressed': cible === app.meta.monId && manuel, onclick: () => suivre(app.meta.monId) }, 'Ma voiture'), h('button', { 'aria-pressed': app.reglagesSon.actif, onclick: () => app.reglerSon({ actif: !app.reglagesSon.actif }) }, app.reglagesSon.actif ? 'Son actif' : 'Son coupé'), h('button.large-seul', { onclick: app.dialogueSon }, 'Réglages du son'), h('button.large-seul', { 'aria-pressed': el.dataset.volet === 'fil', onclick: () => { ouvrir('fil'); dessinerCams(); } }, 'Fil et messages')].filter(Boolean));
   }
   function suivre(id) { if (manuel && cible === id) { manuel = false; } else { manuel = true; cible = id; } if (tele) tele.cible = manuel ? cible : null; dessinerTour(); dessinerCams(); }
+  app.suivreVoiture = (id) => { cible = id; manuel = true; if (tele) tele.cible = id; app.aller('direct'); };
   // Deux lectures du classement : au temps de course (départs décalés compensés) ou écart réel avec la voiture de devant
   let lignes = [], mode = localStorage.getItem('classement') === 'piste' ? 'piste' : 'chrono'; const titre = h('span');
   const modes = [['chrono', 'Au chrono', 'Écart avec le premier, départs décalés compensés'], ['piste', 'En piste', 'Ordre sur la route, et écart réel avec la voiture de devant']].map(([k, n, aide]) => h('button', { type: 'button', 'data-k': k, bulle: aide, onclick: () => { mode = k; localStorage.setItem('classement', k); dessinerTour(); } }, n));
@@ -127,7 +128,7 @@ export function vueDirect(el, app) {
   app.on('live', () => { if (app.vue === 'direct') { dessinerTour(); dessinerSynthe(); dessinerVolets(); } }); app.on('moi', () => { if (app.vue === 'direct') { dessinerStand(); dessinerVolets(); } }); app.on('evt', (e) => { ajouterFil(e); if (app.vue === 'direct') dessinerVolets(); }); app.on('son', () => app.vue === 'direct' && dessinerCams());
   function tout() { el.dataset.volet ??= ''; dessinerVolets(); if (el.dataset.volet === 'fil') histoire.rendre(); dessinerCams(); dessinerTour(); dessinerSynthe(); dessinerStand(); dessinerApercu(); }
   return {
-    montrer() { tout(); if (tele) tele.demarrer(); else chargement ??= import('/scene/tele.js').then(({ Tele }) => { tele = new Tele(canvas, app, surImage); app.tele = tele; if (app.vue === 'direct') tele.demarrer(); tout(); }).catch((e) => { console.error(e); el.append(h('div.hud.apercu', {}, 'La vue 3D n’a pas pu démarrer sur cet appareil. Le classement et la stratégie restent disponibles.')); }); },
+    montrer() { tout(); if (tele) tele.demarrer(); else chargement ??= import('/scene/tele.js').then(({ Tele }) => { tele = new Tele(canvas, app, surImage); app.tele = tele; if (manuel) tele.cible = cible; if (app.vue === 'direct') tele.demarrer(); tout(); }).catch((e) => { console.error(e); el.append(h('div.hud.apercu', {}, 'La vue 3D n’a pas pu démarrer sur cet appareil. Le classement et la stratégie restent disponibles.')); }); },
     cacher() { tele?.arreter(); },
   };
 }

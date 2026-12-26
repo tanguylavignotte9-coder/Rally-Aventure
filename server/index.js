@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Race } from './race.js';
 import { bilan } from './bilan.js';
-import { COURSE } from '../shared/regles.js';
-import { abonner, desabonner, prevenir, CLE_PUBLIQUE } from './alertes.js';
+import { COURSE, RYTHME_ALERTES } from '../shared/regles.js';
+import { abonner, desabonner, prevenir, joignables, CLE_PUBLIQUE } from './alertes.js';
 import { SUJETS, delaiReponse } from '../shared/dilemmes.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,15 +53,32 @@ function prochainDepart() {
   return +d;
 }
 function nouvelleCourse(seed = crypto.randomInt(1, 2 ** 31)) {
-  race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => tous({ t: 'evt', e }), onPhase: () => publier(), onQuestion: (c, d) => alerter(c, d) });
+  race = new Race({ seed, longueurKm: COURSE.longueurKm, onEvent: (e) => { tous({ t: 'evt', e }); alerterEvenement(e); }, onPhase: () => publier(), onQuestion: (c, d) => alerter(c, d) });
   race.departPrevu = prochainDepart(); publier();
+  for (const j of joignables()) if (!regarde(j)) prevenir(j, { titre: 'Nouvelle course', texte: `De ${race.route.depart} à ${race.route.arrivee}. Les inscriptions sont ouvertes.`, sujet: 'nouvelle' }, 6 * 3600, 'nouvelle');
 }
 /** Le joueur a-t-il le jeu sous les yeux, sur l'un de ses appareils ? */
 const regarde = (joueur) => { for (const c of clients) if (c.joueur === joueur && !c.cache) return true; return false; };
 /** Prévient le téléphone d'un joueur absent qu'une décision l'attend, s'il a encore le temps d'y répondre. */
 function alerter(c, d) {
   const reste = delaiReponse(d, race.t, c.s); if (regarde(c.joueur) || (reste !== null && reste / race.vitesse < COURSE.alerteMin)) return;
-  prevenir(c.joueur, { titre: 'Décision à prendre', texte: `Ton équipage t’attend : ${SUJETS[d.genre]}.`, sujet: d.genre }, reste === null ? 900 : reste / race.vitesse);
+  prevenir(c.joueur, { titre: 'Décision à prendre', texte: `Ton équipage t’attend : ${SUJETS[d.genre]}.`, sujet: d.genre }, reste === null ? 900 : reste / race.vitesse, 'decision');
+}
+const dernieres = new Map(); // « genre joueur » → dernière alerte : les incidents et les messages ne doivent pas harceler
+function alerterCalme(joueur, genre, message) {
+  const k = `${genre} ${joueur}`, t = Date.now(); if (regarde(joueur) || t - (dernieres.get(k) ?? 0) < RYTHME_ALERTES.calme * 1000) return;
+  dernieres.set(k, t); prevenir(joueur, { ...message, sujet: genre }, 3600, genre);
+}
+/** Événement de course : prévient le joueur concerné s'il ne regarde pas. */
+function alerterEvenement(e) {
+  const j = race?.cars[e.id]?.joueur; if (!j || regarde(j)) return;
+  if (e.type === 'arrivee' && race.cars[e.id].etat === 'fini') { if (race.phase === 'course') prevenir(j, { titre: 'Ta voiture est arrivée !', texte: 'Ton bilan t’attend.', sujet: 'arrivee' }, 6 * 3600, 'arrivee'); }
+  else if (e.type === 'incident') alerterCalme(j, 'incident', { titre: e.qui, texte: `${e.txt[0].toUpperCase()}${e.txt.slice(1)} (km ${e.km}).` });
+}
+let departAnnonce = null;
+function alerterDepart() {
+  const reste = race.departPrevu - Date.now(); if (race.phase !== 'inscription' || reste > RYTHME_ALERTES.avance * 1000 || reste < 0 || departAnnonce === race.departPrevu) return; departAnnonce = race.departPrevu;
+  for (const j of joignables()) if (!regarde(j)) prevenir(j, { titre: `Départ dans ${Math.max(1, Math.round(reste / 60e3))} min`, texte: race.inscrits.has(j) ? 'Tu peux encore ajuster ta voiture et ton plan.' : 'Tu n’es pas encore inscrit à cette course.', sujet: 'depart' }, reste / 1000, 'depart');
 }
 function etatPour(ws) {
   const x = ws.joueur && race.inscrits.get(ws.joueur), c = ws.joueur && race.cars.find((q) => q.joueur === ws.joueur);
@@ -119,12 +136,12 @@ wss.on('connection', (ws) => {
       else if (m.t === 'admin') err = commandeAdmin(ws, m);
       else if (m.t === 'visible') ws.cache = !m.oui;
       else if (!ws.joueur) err = 'Connecte-toi d’abord.';
-      else if (m.t === 'alertes') { if (m.abonnement) { err = abonner(ws.joueur, m.abonnement, !!m.essai); if (!err && m.essai) ok = 'C’est réglé. Une alerte d’essai arrive.'; } else desabonner(m.adresse); }
+      else if (m.t === 'alertes') { if (m.abonnement) { err = abonner(ws.joueur, m.abonnement, !!m.essai, m.genres); if (!err && m.essai) ok = 'C’est réglé. Une alerte d’essai arrive.'; } else desabonner(m.adresse); }
       else if (m.t === 'inscrire') { err = race.inscrire(ws.joueur, m); if (!err) { ok = 'Inscription enregistrée.'; publier(); } }
       else if (m.t === 'desinscrire') { race.desinscrire(ws.joueur); publier(); }
       else if (m.t === 'plan') { err = race.majPlan(ws.joueur, m.plan); if (!err) { ok = 'Plan transmis à l’équipage.'; envoyer(ws, etatPour(ws)); } }
       else if (m.t === 'ordre') { err = race.ordreJoueur(ws.joueur, m); if (!err) { ok = 'Consigne transmise.'; const d = race.detail(ws.joueur); if (d) envoyer(ws, d); } }
-      else if (m.t === 'chat') { const txt = String(m.txt ?? '').trim().slice(0, 200); if (txt) { const e = { t: Math.round(race.t), quand: Date.now(), id: null, qui: ws.joueur, txt, type: 'chat', km: null }; salon.push(e); if (salon.length > 100) salon.shift(); tous({ t: 'evt', e }); } }
+      else if (m.t === 'chat') { const txt = String(m.txt ?? '').trim().slice(0, 200); if (txt) { const e = { t: Math.round(race.t), quand: Date.now(), id: null, qui: ws.joueur, txt, type: 'chat', km: null }; salon.push(e); if (salon.length > 100) salon.shift(); tous({ t: 'evt', e }); for (const j of joignables()) if (j !== ws.joueur) alerterCalme(j, 'message', { titre: ws.joueur, texte: txt }); } }
     } catch (e) { console.error(e); err = 'Demande invalide.'; }
     if (err) envoyer(ws, { t: 'info', niveau: 'erreur', txt: err }); else if (ok) envoyer(ws, { t: 'info', niveau: 'ok', txt: ok });
   });
@@ -141,6 +158,7 @@ setInterval(() => {
 }, 8);
 setInterval(() => {
   for (const c of clients) c.quota = Math.min(40, c.quota + 10);
+  alerterDepart();
   if (race.phase === 'inscription' && race.departPrevu && Date.now() >= race.departPrevu) {
     if (race.inscrits.size) { const d = new Date(race.departPrevu); race.lancer(d.getHours() + d.getMinutes() / 60); } else { race.departPrevu = prochainDepart(); publier(); }
   }
@@ -149,6 +167,7 @@ setInterval(() => {
   tous(race.live());
   for (const j of race.inscrits.keys()) { const r = race.presence(j, regarde(j)); if (r) for (const c of clients) if (c.joueur === j && !c.cache) envoyer(c, r); }
   for (const c of clients) if (c.joueur) { const d = race.detail(c.joueur); if (d) envoyer(c, d); }
+  const nouveau = race.cleSuivi(); let suivi = null; for (const c of clients) if (c.joueur && c.suivi !== nouveau) { c.suivi = nouveau; envoyer(c, (suivi ??= JSON.stringify(race.suivi()))); }
   const finis = race.cars.filter((c) => c.etat === 'fini').length, cle = `${race.seed} ${finis}`; // le bilan se complète à chaque nouvelle arrivée
   if (finis) for (const c of clients) if (c.joueur && c.bilan !== cle + c.joueur) { const b = bilan(race, c.joueur); if (b) { c.bilan = cle + c.joueur; envoyer(c, b); } }
 }, 1000);

@@ -1,5 +1,6 @@
 // « Pendant ton absence » : ce qui a changé depuis la dernière visite. Des faits, aucun conseil.
 import { h, duree, heure, minutes } from '/util.js';
+import { moments, listeAgenda } from './agenda.js';
 import { mot } from '/shared/echelles.js';
 
 const TYPES = { decision: 'Décision', incident: 'Incident', arret: 'Arrêt', arrivee: 'Arrivée', depart: 'Départ' };
@@ -13,6 +14,7 @@ export function montrerRetour(app, m) {
     questions > 0 && h('p.avis', {}, questions > 1 ? `${questions} décisions t’attendent.` : 'Une décision t’attend.'),
     m.lignes.length ? h('div.journal.retour', {}, m.lignes.map((l) => h('div', { class: l.type }, h('span.muet', {}, `${heure(app.meta.heureDepart + l.t / 3600)} km ${l.km} `), h('b', {}, `${TYPES[l.type]} : `), l.txt))) : h('p.muet', {}, 'Rien de marquant : l’équipage a suivi le plan.'),
     m.total > m.lignes.length && h('p.petit.muet', {}, `Seuls les ${m.lignes.length} derniers événements sont montrés.`),
+    ...((L) => (L.length ? [h('h3', { style: 'margin-top:14px' }, 'Ce qui arrive ensuite'), listeAgenda(app, L)] : []))(moments(app).slice(0, 3)),
     h('div.rang', { style: 'margin-top:16px' }, h('button.fort', { onclick: () => { d.close(); app.aller('preparer'); } }, 'Ouvrir la stratégie'), h('button', { onclick: () => d.close() }, 'Fermer'))].filter(Boolean));
   d.showModal();
 }

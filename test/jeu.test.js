@@ -344,3 +344,9 @@ test('boîte : rapports cohérents, pas d’hésitation, coupure et frein moteur
     assert.ok(hesite <= 2, `${v.id} hésite : ${hesite}`); if (b.variateur) assert.equal(c.nbRapports, 0); else assert.ok(c.nbRapports > 10 && c.nbRapports < 120 && coupe > 0, `${v.id} ${c.nbRapports} changements`);
   }
 });
+test('course suivie : les arrêts et les écarts de tous sont publics, les secrets restent secrets', () => {
+  const r = new Race({ seed: 5, longueurKm: 60 }); r.inscrire('Ana', { setup: SETUP_DEFAUT }); r.lancer(12); const c = r.cars[0], avant = r.cleSuivi();
+  c.etat = 'arret'; c.op = { genre: 'repos', debut: 100, s: c.s }; r.t = 700; c.repartir(r); assert.notEqual(r.cleSuivi(), avant);
+  const x = r.suivi(); assert.deepEqual(Object.keys(x.cars[0]).sort(), ['c', 'h', 'id']); assert.deepEqual(x.cars[0].h, [{ g: 'repos', km: Math.round(c.s / 1000), t: 100, d: 600, pn: null }]);
+  const vu = Object.keys(r.live().cl[0]); for (const k of ['plan', 'fuel', 'usure', 'fatigue', 'dmg', 'avarie', 'e.fuel']) assert.ok(!vu.includes(k), k);
+});

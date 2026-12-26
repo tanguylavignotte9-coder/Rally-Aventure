@@ -5,6 +5,7 @@ import { h, toast, duree, heure } from '/util.js';
 import { vueParcours } from '/ui/parcours.js';
 import { vuePreparer } from '/ui/preparer.js';
 import { vueDirect } from '/ui/direct.js';
+import { vueCourse } from '/ui/course.js';
 import { vueWiki } from '/ui/wiki.js';
 import { enAttente } from '/ui/dilemmes.js';
 import { dialogueAlertes, reprendreAlertes } from '/ui/alertes.js';
@@ -27,7 +28,7 @@ const visible = () => { if (app.ws?.readyState === 1) app.ws.send(JSON.stringify
 document.addEventListener('visibilitychange', visible);
 
 const $ = (id) => document.getElementById(id);
-const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], wiki: ['Wiki', vueWiki] };
+const VUES = { direct: ['Direct', vueDirect], preparer: ['Préparer', vuePreparer], parcours: ['Parcours', vueParcours], course: ['Course', vueCourse], wiki: ['Wiki', vueWiki] };
 const vues = {};
 app.aller = (n) => {
   app.vue = n;
@@ -35,7 +36,7 @@ app.aller = (n) => {
   dessinerOnglets(); vues[n]?.montrer?.(); for (const k in vues) if (k !== n) vues[k]?.cacher?.();
 };
 function dessinerOnglets() {
-  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', 'wiki'];
+  const course = app.meta.phase !== 'inscription', ordre = ['parcours', 'preparer', 'direct', ...(course ? ['course'] : []), 'wiki'];
   $('onglets').replaceChildren(...ordre.map((k) => h('button', { 'aria-current': app.vue === k, onclick: () => app.aller(k) }, k === 'preparer' && course ? (app.moi?.etat === 'fini' ? 'Bilan' : 'Stratégie') : VUES[k][0], k === 'direct' && enAttente(app) && h('i.pastille', { role: 'img', 'aria-label': 'décision à prendre' }))));
 }
 
@@ -54,6 +55,7 @@ function connecter() {
     else if (m.t === 'evt') { app.meta?.fil.push(m.e); if (app.meta?.fil.length > 600) app.meta.fil.shift(); recu(m.e); app.dire('evt', m.e); app.son?.evenement(m.e, app.meta.monId, app.meta.vitesse > 3); }
     else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); reprendreAlertes(app); }
     else if (m.t === 'bilan') { app.bilan = m; app.dire('bilan', m); }
+    else if (m.t === 'suivi') { app.suivi = m; app.dire('suivi', m); }
     else if (m.t === 'retour') montrerRetour(app, m);
     else if (m.t === 'refus') { if (m.txt) app.dire('refus', m.txt); else { localStorage.removeItem('jeton'); portail('Le serveur a redémarré et les comptes ont été effacés. Recrée le tien pour continuer.'); } }
     else if (m.t === 'info') toast(m.txt, m.niveau);
@@ -69,7 +71,7 @@ function recevoirCourse(m) {
   const nouvelle = graine !== m.seed;
   if (nouvelle) {
     graine = m.seed; app.route = racingLine(buildRoute(m.seed, m.longueurKm)); app.memeRoute = empreinte(app.route) === m.empreinte;
-    if (!app.memeRoute) toast('Ce navigateur n’a pas calculé la même route que le serveur. Recharge la page avec Ctrl+F5 ; si le message revient, préviens l’organisateur.', 'erreur'); app.live = null; app.moi = null; app.bilan = null; app.T = 0;
+    if (!app.memeRoute) toast('Ce navigateur n’a pas calculé la même route que le serveur. Recharge la page avec Ctrl+F5 ; si le message revient, préviens l’organisateur.', 'erreur'); app.live = null; app.moi = null; app.bilan = null; app.suivi = null; app.T = 0;
     for (const k in VUES) if (!vues[k]) vues[k] = VUES[k][1]($('vue-' + k), app) || {};
     app.dire('nouvelle', m);
   }
