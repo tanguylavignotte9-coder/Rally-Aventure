@@ -137,7 +137,7 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .titre-etape{margin:20px 0 12px;flex-wrap:nowrap}.titre-etape h2{font-size:23px;flex:1;text-align:center}.titre-etape button{min-width:46px;padding:4px}
 .secteurs{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:10px}
 .secteur{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid transparent}.secteur p,.secteur ul{margin:0}.secteur ul{padding-left:18px}.secteur.vise{border-color:var(--or)}.secteur.ici{box-shadow:inset 0 3px var(--or)}.secteur.passe,.bivouac.passe{opacity:.5}
-.reglages{margin-top:auto;padding-top:10px;border-top:1px solid var(--trait);display:grid;gap:8px}.reglages select{padding:4px 6px;min-height:34px;font-size:13.5px}.reglages .discret{justify-self:start;padding:2px 0;min-height:30px;text-decoration:underline}
+.reglages{margin-top:auto;padding-top:10px;border-top:1px solid var(--trait);display:grid;gap:8px}.reglages select{padding:4px 6px;min-height:34px;font-size:13.5px}.secteur .pli .discret{padding:2px 0;min-height:30px;text-decoration:underline;margin-top:6px}
 .bivouac{margin:10px 0 26px;display:grid;gap:10px;background:var(--panneau2)}.bivouac p{margin:2px 0 0}
 .demande{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:center;margin-bottom:26px}.demande ul{margin:8px 0 0;padding-left:18px}
 .action{display:none}
@@ -180,8 +180,8 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .bande-meteo{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;text-align:center;font-size:12px}.bande-meteo li{background:var(--panneau2);border-radius:6px;padding:6px 2px;display:grid;justify-items:center;gap:2px}
 .meteo-ici{gap:8px}.ciel svg{vertical-align:-4px}.synthe .ciel svg{vertical-align:-3px}
 /* Lecture du plan */
-.revue{margin:26px 0}.revue h3{margin:18px 0 8px}.revue h4{margin:0;font-family:var(--titre);font-size:18px}.points{display:grid;gap:10px}
-.point{display:grid;gap:10px;background:var(--panneau2);border-radius:var(--r);padding:14px}.point p{margin:4px 0 0}.verdict{font-size:13px}.danger .verdict{color:var(--grave)}.surveiller .verdict{color:var(--or)}.savoir .verdict{color:var(--encre2)}
+.revue{margin:14px 0}.revue h3{margin:18px 0 8px}.points{display:grid;gap:10px}
+.point{display:grid;gap:10px;background:var(--panneau2);border-radius:var(--r);padding:14px}.point p{margin:4px 0 0}
 .remede{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;font-size:14.5px}.balance{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13.5px}.balance .crans{margin-right:7px}
 /* Dilemmes et rivaux */
 .dilemmes{display:grid;gap:12px}.dilemmes:not(:empty){margin:0 0 18px}.dilemme{background:var(--panneau2);border:2px solid var(--or);border-radius:var(--r);padding:14px}.dilemme.tranche{border-color:var(--trait)}.dilemme h4{margin:0;font-family:var(--titre);font-size:20px}.dilemme p{margin:6px 0 10px;font-size:14.5px}.dilemme p:last-child{margin:10px 0 0;font-size:13px}
@@ -189,7 +189,6 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .rivaux{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:7px;font-size:14px}.rivaux li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:2px 8px;align-items:center}.rivaux i{width:12px;height:12px;border-radius:3px}.rivaux li>span:last-child{grid-column:2;color:var(--encre2)}
 .pastille{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--or);margin-left:7px;vertical-align:2px}
 @media (max-width:760px){.bulletin li{grid-template-columns:30px minmax(0,1fr)}.bulletin li>.rang{grid-column:2}.segment:has(button:nth-child(3)){flex-wrap:wrap}}
-.frise+.panneau{margin:14px 0 26px}
 .parcours .duo .niveaux{margin:14px 0}.parcours .duo h3{margin-top:18px}.parcours .duo>div>h3:first-child{margin-top:0}
 
 /* Bilan */
@@ -200,3 +199,10 @@ svg text{fill:var(--encre2);font:12px system-ui,sans-serif}svg .fort{fill:var(--
 .barres.places{background:none;height:140px}.barres svg{position:absolute;left:58px;top:0;width:calc(100% - 58px);height:100%;overflow:visible}.barres .rond{position:absolute;left:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#3987e5;box-shadow:0 0 0 2px var(--panneau)}
 /* Réglages du son */
 .curseur{grid-template-columns:1fr auto}.curseur input{grid-column:1/-1;width:100%}dialog label.case{display:flex;align-items:center;gap:10px}dialog label.case input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+
+/* Blocs à ouvrir : l'essentiel dans le titre, le détail dessous */
+.plis{display:grid;gap:8px;margin-bottom:26px}.plis h3{margin-top:6px}.plis>p{margin:0}.pli{background:var(--panneau);border-radius:var(--r)}.pli>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:14px minmax(0,1fr);gap:2px 10px;padding:12px 14px;border-radius:var(--r);align-items:center}.pli>summary::-webkit-details-marker{display:none}.pli>summary::before{content:'';width:8px;height:8px;border-right:2px solid var(--encre2);border-bottom:2px solid var(--encre2);transform:rotate(-45deg)}.pli[open]>summary::before{transform:rotate(45deg)}.pli>summary:hover{background:#ffffff0a}.pli>summary>span{grid-column:2}.pli>:not(summary){margin-left:14px;margin-right:14px}.pli>:last-child:not(summary){margin-bottom:14px}
+.secteur .pli{background:none;margin:0 -14px -14px;border-top:1px solid var(--trait);border-radius:0}.secteur .pli>summary{padding:10px 14px}.secteur .pli b{font-weight:400;color:var(--encre2);font-size:13.5px}.secteur .pli ul{margin-top:10px;padding-left:18px}.secteur .reglages{border:0;padding:0}
+.points{gap:6px}.pli.point{display:block;padding:0}.pli.point p{margin-top:0;margin-bottom:8px}.point.danger summary span{color:var(--grave)}.point.surveiller summary span{color:var(--or)}.cle summary{cursor:pointer;margin-top:8px}.telephone{display:none}
+@media (max-width:760px){.choix[aria-pressed=false] .detail{display:none}.telephone{display:block;grid-column:1/-1}}
+.points .point{background:var(--panneau2)}.point>summary{grid-template-columns:14px minmax(0,1fr) auto;padding:10px 14px}.point>summary>span{grid-column:3}.bivouac>.rang>select{flex:1 1 140px}
