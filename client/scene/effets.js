@@ -1,15 +1,27 @@
 // Poussière, projections et pluie.
 import * as T from 'three';
+import { FAISCEAU, U } from './eclairage.js';
 /** Une couleur par surface, puis la fumée, de la vapeur à la fumée noire. */
 export const FUMEE = 5;
+/** Volume de pluie dessiné autour de la caméra, en mètres. */
+const BOITE = [36, 20, 36];
 const DUST = ['#dcb27a', '#b9a68a', '#a3907f', '#b57a52', '#ded5c0', '#8f8c88', '#d9dcdc', '#55524f', '#2a2725'].map((c) => new T.Color(c));
 
 export class Poussiere {
   constructor(scene, n) {
     this.n = n; this.k = 0; this.p = new Float64Array(n * 3); this.v = new Float32Array(n * 3); this.vie = new Float32Array(n); this.dur = new Float32Array(n).fill(1); this.t0 = new Float32Array(n);
     const g = new T.BufferGeometry(); this.aP = new T.BufferAttribute(new Float32Array(n * 3), 3); this.aC = new T.BufferAttribute(new Float32Array(n * 4), 4); this.aT = new T.BufferAttribute(new Float32Array(n), 1); g.setAttribute('position', this.aP); g.setAttribute('teinte', this.aC); g.setAttribute('taille', this.aT);
-    this.u = { ech: { value: 1 }, lum: { value: new T.Color(1, 1, 1) } };
-    this.m = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: this.u, vertexShader: 'attribute vec4 teinte;attribute float taille;uniform float ech;varying vec4 c;void main(){c=teinte;vec4 q=modelViewMatrix*vec4(position,1.);gl_PointSize=min(taille*ech/max(-q.z,.5),900.);c.a*=smoothstep(1.,9.,-q.z);gl_Position=projectionMatrix*q;}', fragmentShader: 'uniform vec3 lum;varying vec4 c;void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.;float a=smoothstep(1.,.15,r+.12*sin(p.x*17.+c.a*9.)*sin(p.y*15.));if(a*c.a<.004)discard;gl_FragColor=vec4(c.rgb*lum*(.93+.2*(.5-gl_PointCoord.y)),a*c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+    // Chaque grain de poussière est une petite boule : éclairée d'un côté par le soleil, dorée à contre-jour, prise dans les phares la nuit
+    this.u = { ech: { value: 1 }, amb: { value: new T.Color(1, 1, 1) }, sol: { value: new T.Vector3(0, 1, 0) }, solC: U.solC, phN: U.phN, phP: U.phP, phD: U.phD, phC: U.phC };
+    this.m = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: this.u, vertexShader: `attribute vec4 teinte;attribute float taille;uniform float ech;uniform vec3 sol,amb;varying vec4 c;varying vec3 ph,sv;varying float cj;${FAISCEAU}
+      void main(){c=teinte;vec4 q=modelViewMatrix*vec4(position,1.);gl_PointSize=min(taille*ech/max(-q.z,.5),900.);c.a*=smoothstep(1.,9.,-q.z);sv=normalize((viewMatrix*vec4(sol,0.)).xyz);cj=pow(max(dot(normalize(q.xyz),sv),0.),5.);ph=faisceau(q.xyz);
+      // Non éclairée, la poussière de nuit reste transparente : elle ne doit pas cacher la route par un voile noir
+      c.a*=clamp(.3+1.6*dot(amb,vec3(.33))+1.2*ph.g,0.,1.);gl_Position=projectionMatrix*q;
+      // Avancée d'une fraction de sa taille : le sol ne la coupe plus net
+      vec4 d=projectionMatrix*vec4(q.xy,min(q.z+min(taille*.4,1.1),-.3),1.);gl_Position.z=d.z/d.w*gl_Position.w;}`,
+      fragmentShader: `uniform vec3 amb,solC;varying vec4 c;varying vec3 ph,sv;varying float cj;
+      void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.;float a=smoothstep(1.,.15,r+.12*sin(p.x*17.+c.a*9.)*sin(p.y*15.));if(a*c.a<.004)discard;vec3 n=vec3(p.x*2.,-p.y*2.,sqrt(max(1.-r*r,0.)));
+      gl_FragColor=vec4(c.rgb*(amb+solC*(.34+.42*dot(n,sv)+1.1*cj)+ph*.85),a*c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
     this.m.frustumCulled = false; scene.add(this.m);
   }
   emettre(x, y, z, vx, vy, vz, taille, duree, surf, alpha) { const i = this.k; this.k = (this.k + 1) % this.n; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.vie[i] = this.dur[i] = duree; this.t0[i] = taille; const c = DUST[surf]; this.aC.setXYZW(i, c.r, c.g, c.b, alpha); (this.a0 ??= new Float32Array(this.n))[i] = alpha; }
@@ -38,8 +50,18 @@ export class Traces {
   }
   maj(O) { if (!this.b) return; this.m.position.set(this.b.x - O.x, this.b.y - O.y, this.b.z - O.z); if (this.sale) { this.P.needsUpdate = this.C.needsUpdate = true; this.sale = false; } }
 }
+/** Pluie autour de la caméra : chaque goutte est un filet orienté selon sa vitesse apparente, donc couché quand la voiture roule vite. */
 export class Pluie {
-  constructor(scene) { const n = 1500, P = new Float32Array(n * 6); this.b = Array.from({ length: n }, () => [Math.random() * 50 - 25, Math.random() * 22, Math.random() * 50 - 25]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); this.m = new T.LineSegments(g, new T.LineBasicMaterial({ color: '#b9c8d2', transparent: true, opacity: 0.32, depthWrite: false })); this.m.frustumCulled = false; scene.add(this.m); this.t = 0; }
-  maj(dt, cam, force, vent = 0.3) { this.m.visible = force > 0.05; if (!this.m.visible) return; this.t += dt * 17; const a = this.m.geometry.attributes.position, n = Math.floor(this.b.length * force); this.m.geometry.setDrawRange(0, n * 2); for (let i = 0; i < n; i++) { const [x, y, z] = this.b[i], X = cam.x + ((((x - cam.x) % 50) + 75) % 50) - 25, Z = cam.z + ((((z - cam.z) % 50) + 75) % 50) - 25, Y = cam.y - 9 + ((((y - this.t) % 22) + 22) % 22); a.setXYZ(i * 2, X, Y, Z); a.setXYZ(i * 2 + 1, X - 0.4 * vent, Y + 0.6, Z); } a.needsUpdate = true; }
+  constructor(scene, n) {
+    const g = new T.InstancedBufferGeometry(), q = new T.PlaneGeometry(1, 1), B = new Float32Array(n * 3).map(() => Math.random()); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('lieu', new T.InstancedBufferAttribute(B, 3)); this.n = n; this.geo = g; this.d = new T.Vector3(); this.av = null;
+    this.u = { dec: { value: new T.Vector3() }, vit: { value: new T.Vector3(0, -1, 0) }, lum: { value: new T.Color() }, force: { value: 0 }, px: { value: 0.001 }, phN: U.phN, phP: U.phP, phD: U.phD, phC: U.phC };
+    this.m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: this.u, vertexShader: `attribute vec3 lieu;uniform vec3 dec,vit;uniform float px;varying vec3 l;varying float a;${FAISCEAU}
+      void main(){vec3 b=vec3(${BOITE.join('.,')}.),r=(fract(lieu+dec)-.5)*b;vec3 e=vit*.03;float d=length(r),w=max(.0045*min(1.,px*900.),d*px*1.1);vec3 c=normalize(cross(vit,r)+1e-5);r+=e*position.y+c*w*position.x;vec4 q=viewMatrix*vec4(cameraPosition+r,1.);l=faisceau(q.xyz);a=smoothstep(.8,3.,d)*smoothstep(${BOITE[0] / 2}.,${BOITE[0] / 4}.,d);gl_Position=projectionMatrix*q;}`,
+      fragmentShader: 'uniform vec3 lum;uniform float force;varying vec3 l;varying float a;void main(){gl_FragColor=vec4(lum+l*.9,a*(.22+.34*force)*clamp(.35+dot(lum+l,vec3(.5)),0.,1.));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); this.m.frustumCulled = false; scene.add(this.m);
+  }
+  /** cam : caméra dans le monde affiché ; O : origine de ce monde. */
+  maj(dt, cam, O, met, lum) {
+    const p = [cam.x + O.x, cam.y + O.y, cam.z + O.z], a = this.av; this.av = p; this.m.visible = met.pluie > 0.05; if (!this.m.visible) return; const v = [met.vent * 5 * Math.cos(met.dir), -9.5, met.vent * 5 * Math.sin(met.dir)];
+    if (a && dt > 0) { const c = p.map((x, k) => (x - a[k]) / dt); if (Math.hypot(...c) < 90) this.vc = c; } const V = v.map((x, k) => x - (this.vc?.[k] ?? 0)); this.d.set(...['x', 'y', 'z'].map((k, i) => (((this.d[k] + (V[i] * dt) / BOITE[i]) % 1) + 1) % 1)); this.u.dec.value.copy(this.d); this.u.vit.value.set(...V); this.u.lum.value.copy(lum); this.u.force.value = met.pluie; this.geo.instanceCount = Math.floor(this.n * Math.min(1, 0.15 + met.pluie));
+  }
 }
-

@@ -8,6 +8,7 @@ import { Horizon, OmbresLointaines } from './horizon.js';
 import { eclairer, ombrer, U } from './eclairage.js';
 import { modeles, LIEUX, PEUPLEMENT } from './ouvrages.js';
 import { hash2, noise1, noise2, smooth, clamp, lerp } from '/shared/rng.js';
+import { meteo } from '/shared/weather.js';
 
 // sol bas, sol haut, pente
 const SOLS = { dunes: ['#dca765', '#edc58a', '#c98d4e'], piste: ['#b8976a', '#c7a97c', '#8d6e50'], rocaille: ['#8f6a55', '#a88067', '#6d4b3e'], montagne: ['#7d8058', '#a39a83', '#77695b'], oued: ['#a06b4a', '#bd8559', '#87492f'], chott: ['#e3dccb', '#eee9dc', '#c9bfa8'], savane: ['#a8924d', '#bda75c', '#8d5b38'], foret: ['#56693a', '#6e7a46', '#66543c'], plaine: ['#8c9a4c', '#b3a859', '#7d6a45'] };
@@ -22,6 +23,9 @@ const TUILE = 320, RAYON = 1500, LOIN = 2560, RLOIN = 15000;
 
 function toile(w, hh, f) { const c = document.createElement('canvas'); c.width = w; c.height = hh; f(c.getContext('2d'), w, hh); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; }
 
+const aM = {};
+/** Distances le long de la route (km) où l'on guette une averse à l'horizon. */
+const LOINTAINS = [7, 16, -7, 28];
 export class Monde {
   constructor(route, scene, qualite) {
     this.route = route; this.scene = scene; this.q = qualite; this.g = new T.Group(); scene.add(this.g);
@@ -293,9 +297,9 @@ export class Monde {
 
   // ---- Ciel et lumière ----
   ciel() {
-    this.uC = { haut: { value: new T.Color() }, bas: { value: new T.Color() }, soleil: { value: new T.Vector3(0, 1, 0) }, lune: { value: new T.Vector3(0, -1, 0) }, halo: { value: new T.Color() }, feu: { value: new T.Color() }, nuit: { value: 0 }, nuages: { value: 0.3 }, temps: { value: 0 } };
+    this.uC = { haut: { value: new T.Color() }, bas: { value: new T.Color() }, soleil: { value: new T.Vector3(0, 1, 0) }, lune: { value: new T.Vector3(0, -1, 0) }, halo: { value: new T.Color() }, feu: { value: new T.Color() }, nuit: { value: 0 }, nuages: { value: 0.3 }, temps: { value: 0 }, bouche: { value: 0 }, rid: { value: LOINTAINS.map(() => new T.Vector4(1, 0, 0.3, 0)) } };
     this.dome = new T.Mesh(new T.SphereGeometry(17000, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: this.uC, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform vec3 haut,bas,soleil,lune,halo,feu;uniform float nuit,nuages,temps;varying vec3 d;
+      fragmentShader: `uniform vec3 haut,bas,soleil,lune,halo,feu;uniform float nuit,nuages,temps,bouche;uniform vec4 rid[${LOINTAINS.length}];varying vec3 d;
       float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
       float fb(vec2 p){return .5*n(p)+.25*n(p*2.1)+.15*n(p*4.3)+.1*n(p*8.7);}
       // Étoiles : une par case d'une carte du ciel, de taille constante à l'écran
@@ -306,12 +310,20 @@ export class Monde {
       float sp=max(s,0.);c+=halo*(pow(sp,10.)*.28+pow(sp,90.)*.55)*(1.-nuages*.7);c+=vec3(1.,.9,.74)*smoothstep(.99955,.99985,s)*14.*(1.-nuages)*(1.-nuit);
       float k=0.;if(v.y>.015){vec2 p=v.xz/(v.y+.12)*1.4+temps*.004;k=smoothstep(.78-nuages*.5,1.02-nuages*.42,fb(p)+.12);float bord=k*(1.-k)*4.;
       vec3 nu=mix(bas*1.12+.06*(1.-nuit),haut*.45+bas*.5,k*.7)+halo*(bord*pow(sp,3.)*.9+.06);nu=mix(nu,feu*1.15+bas*.2,clamp(dot(feu,vec3(1.)),0.,1.)*.55*exp(-y*2.5));k*=smoothstep(.015,.16,v.y)*.88;c=mix(c,nu,k);}
+      // Averses au loin : une base de nuage sombre et ses rideaux de pluie, là où il pleut vraiment
+      vec2 hz=normalize(v.xz+1e-5);for(int i=0;i<${LOINTAINS.length};i++){vec4 r=rid[i];if(r.w<.02)continue;float da=acos(clamp(dot(hz,r.xy),-1.,1.)),cx=hz.x*r.y-hz.y*r.x,al=(da+.25*(n(vec2(cx*9.,y*7.+r.x*9.))-.5)*r.z)/r.z;if(al>1.)continue;
+      float ba=.17+.05*n(vec2(cx*14.,r.x*5.)),st=.55+.45*n(vec2((cx+y*.25)*46.+temps*.05,y*2.)),ri=smoothstep(1.,.45,al)*smoothstep(ba+.03,ba-.05,y)*st*.72,nb=smoothstep(1.,.3,al)*smoothstep(ba-.05,ba+.02,y)*smoothstep(ba+.24,ba+.03,y)*.85;c=mix(c,mix(bas,haut,.35)*mix(vec3(.42,.46,.52),vec3(.6),nuit),clamp(ri+nb,0.,1.)*r.w);}
       if(nuit>.02&&v.y>0.){float vis=nuit*nuit*(1.-k)*(1.-nuages*.8)*smoothstep(.02,.22,v.y);float voie=exp(-pow(dot(v,normalize(vec3(.55,.35,-.75)))*4.2,2.));c+=vis*(vec3(.85,.9,1.)*(etoiles(v,70.,.55)*1.5+etoiles(v,150.,.72)*.7)+vec3(.035,.042,.07)*voie*(.4+1.2*fb(v.xz*9.+v.y*4.)));}
       float dl=dot(v,lune);if(dl>.98){float r=acos(min(dl,1.))/.019;vec3 e=normalize(cross(lune,vec3(0.,1.,0.)));float t=dot(v-lune,e)/.019;float ph=smoothstep(-.42,-.2,t+.12*(1.-r*r));c+=nuit*(1.-k*.75)*(smoothstep(1.,.93,r)*ph*vec3(1.5,1.52,1.45)*(.72+.4*n((v.xz+v.y)*160.))+vec3(.16,.2,.3)*exp(-max(r-1.,0.)*.75));}
-      gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
+      c=mix(c,bas,bouche*exp(-y*y*22.));gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
     this.dome.frustumCulled = false; this.scene.add(this.dome);
     this.soleil = new T.DirectionalLight('#fff', 3); this.soleil.castShadow = this.q.ombres; const sh = this.soleil.shadow; sh.mapSize.setScalar(this.q.mobile ? 1024 : this.q.beau ? 4096 : 2048); const e = this.q.mobile ? 38 : this.q.beau ? 95 : 60; Object.assign(sh.camera, { left: -e, right: e, top: e, bottom: -e, near: 10, far: 420 }); sh.bias = -0.0006; sh.normalBias = 0.06;
     this.hemi = new T.HemisphereLight('#bcd', '#876', 1); this.g.add(this.soleil, this.soleil.target, this.hemi); this.scene.fog = new T.FogExp2('#ccc', 0.0002);
+  }
+  /** Averses visibles à l'horizon : le temps qu'il fait en ce moment plus loin sur la route, comme on le verrait depuis la voiture. */
+  rideaux(m, dt) {
+    this.tR = (this.tR ?? 0) - dt; const V = this.uC.rid.value, R = this.route; if (this.tR <= 0 || !this.rid) { this.tR = 2; this.rid = LOINTAINS.map((km) => { const s = this.s0 + km * 1000; if (s < 0 || s > R.total) return null; const i = clamp(Math.round(s / STEP), 0, R.N - 1), x = R.X[i] - this.ox, z = R.Z[i] - this.oz, d = Math.hypot(x, z); return d < 2500 ? null : { x: x / d, z: z / d, l: clamp(4200 / d, 0.16, 0.6), f: smooth(0.12, 0.5, meteo(R, s, this.heure ?? m.heure, aM).pluie) }; }); }
+    this.rid.forEach((r, k) => { const v = V[k], f = r ? r.f * (1 - smooth(0.1, 0.4, m.pluie)) * (1 - Math.max(m.brume ?? 0, m.sable ?? 0)) : 0; if (r && v.w < 0.03) v.set(r.x, r.z, r.l, v.w); else if (r) { v.x += (r.x - v.x) * Math.min(1, dt); v.y += (r.z - v.y) * Math.min(1, dt); const n = Math.hypot(v.x, v.y) || 1; v.x /= n; v.y /= n; } v.w += (f - v.w) * Math.min(1, dt * 1.5); });
   }
   lumiere(m, dt) {
     const jour = 1 - m.nuit, bas = clamp(1 - Math.abs(m.soleil - 0.06) / 0.4, 0, 1), couv = clamp(m.nuages * 0.55 + m.pluie * 0.5, 0, 1), mix = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t);
@@ -321,14 +333,14 @@ export class Monde {
     // Éclairs : brefs, irréguliers, seulement sous les gros orages
     this.eclair = Math.max(0, (this.eclair ?? 0) - dt * 5); if (m.pluie > 0.72 && Math.random() < dt * 0.09) this.eclair = 1;
     if (this.eclair > 0) haut.lerp(new T.Color('#c9d6ff'), this.eclair * 0.5);
-    const voile = Math.max(brume, sable), S = this.uC; S.haut.value.copy(haut); S.bas.value.copy(hor); S.nuit.value = m.nuit; S.nuages.value = couv * (1 - voile); S.temps.value += dt; S.halo.value.set(bas > 0.02 ? '#ffb877' : '#ffe2b0').lerp(new T.Color('#ff8a3c'), bas).multiplyScalar(jour * 0.8);
+    const voile = Math.max(brume, sable), S = this.uC; S.haut.value.copy(haut); S.bas.value.copy(hor); S.nuit.value = m.nuit; S.nuages.value = couv * (1 - voile); S.temps.value += dt; S.bouche.value = smooth(0.1, 0.7, m.pluie); S.halo.value.set(bas > 0.02 ? '#ffb877' : '#ffe2b0').lerp(new T.Color('#ff8a3c'), bas).multiplyScalar(jour * 0.8);
     S.feu.value.set('#ff8443').multiplyScalar(bas ** 1.4 * smooth(-0.3, -0.02, m.soleil) * (1 - 0.8 * couv) * (1 - voile) * 0.75);
     // Le soleil traverse le ciel le jour, la lune la nuit ; l'éclairage passe de l'un à l'autre quand les deux sont faibles
     const az = ((m.heure - 6) / 14) * Math.PI, el = clamp(m.soleil * 1.05, 0.09, 0.97), aLune = Math.PI * (0.12 + 0.076 * ((m.heure + 4) % 24)), eLune = 0.28 + 0.4 * Math.sin(clamp(((m.heure + 4) % 24) / 10, 0, 1) * Math.PI), luneux = m.nuit > 0.9;
     const pointe = (a, e, v) => v.set(Math.cos(a), 0, 0.55).normalize().multiplyScalar(Math.sqrt(1 - e * e)).setY(e); pointe(aLune, eLune, S.lune.value); pointe(az, clamp(m.soleil * 1.05, -0.97, 0.97), S.soleil.value); const dir = pointe(luneux ? aLune : az, luneux ? eLune : el, new T.Vector3()), relais = smooth(0, 0.09, Math.abs(m.nuit - 0.9));
     this.soleil.position.copy(dir).multiplyScalar(200).add(this.soleil.target.position); this.soleil.color.copy(mix('#8fa9e6', '#fff0d8', jour)).lerp(new T.Color('#ff8f45'), bas * Math.sqrt(jour) * 0.75); this.soleil.intensity = lerp(0.75, 4.2, jour) * relais * (1 - couv * 0.74) * (1 - 0.65 * voile);
     this.hemi.color.copy(hor).lerp(haut, 0.4); this.hemi.groundColor.copy(mix('#161b2a', '#94785a', jour)); this.hemi.intensity = lerp(3.4, 1.95, jour) * (1 + couv * 0.75 + voile * 0.4) + this.eclair * 3; U.solC.value.copy(this.soleil.color).multiplyScalar(this.soleil.intensity * 0.32); this.dirSoleil = dir;
-    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of [this.mSol, ...this.mRoute, this.mLoin]) x.color.setScalar(1 - 0.3 * m.humide); U.hum.value = m.humide; const O = this.ombres.u; O.sol.value.copy(dir); O.force.value = 0.5 * clamp(this.soleil.intensity / 3, 0, 1) * (1 - couv * 0.6); this.derive = (this.derive ?? 0) + dt * (3 + 14 * (m.vent ?? 0.3)); ombrer(this.q.mobile ? 0 : 0.62 * jour * smooth(0.08, 0.3, couv) * smooth(0.95, 0.55, couv) * smooth(0, 0.2, m.soleil), this.ox, this.oz, this.derive * Math.cos(m.dir ?? 0), this.derive * Math.sin(m.dir ?? 0));
+    this.scene.fog.color.copy(hor); this.scene.fog.density = lerp(0.00013, 0.0011, m.pluie) + 0.0075 * brume ** 1.5 + 0.006 * sable ** 1.5; this.scene.background = null; this.humide = m.humide; for (const x of [this.mSol, ...this.mRoute, this.mLoin]) x.color.setScalar(1 - 0.3 * m.humide); U.hum.value = m.humide; U.eau.value = m.pluie; U.tps.value = S.temps.value % 3600; U.cielH.value.copy(haut); U.cielB.value.copy(hor); this.rideaux(m, dt); const O = this.ombres.u; O.sol.value.copy(dir); O.force.value = 0.5 * clamp(this.soleil.intensity / 3, 0, 1) * (1 - couv * 0.6); this.derive = (this.derive ?? 0) + dt * (3 + 14 * (m.vent ?? 0.3)); ombrer(this.q.mobile ? 0 : 0.62 * jour * smooth(0.08, 0.3, couv) * smooth(0.95, 0.55, couv) * smooth(0, 0.2, m.soleil), this.ox, this.oz, this.derive * Math.cos(m.dir ?? 0), this.derive * Math.sin(m.dir ?? 0));
     this.uV.vent.value = 0.35 + (m.vent ?? 0.3) * 1.1; this.uV.temps.value = (this.uV.temps.value + dt) % 3600; this.mLum.color.set('#26343a').lerp(aN.set('#ffcf86').multiplyScalar(2.6), smooth(0.25, 0.7, m.nuit)); this.mPool.opacity = 0.4 * m.nuit; this.nuit = m.nuit; for (const g of this.poses.values()) if (g?.userData.lum) g.userData.lum.emissiveIntensity = 0.6 * m.nuit; this.mEau.envMapIntensity = 0.05 + 0.5 * jour; this.mRoute[1].roughness = 0.88 - 0.5 * m.humide;
   }
 
