@@ -1,8 +1,8 @@
 // Bilan de fin de course : l'estimation du départ face à la réalité, et face aux autres. Le jeu montre, le joueur conclut.
-import { h, s, duree, heure, minutes } from '/util.js';
+import { h, s, duree, heure } from '/util.js';
 
 const place = (r) => (r === 0 ? '1er' : `${r + 1}e`);
-const min = (t) => minutes(Math.max(60, Math.abs(t))), ecartMin = (t) => (Math.abs(t) < 60 ? 'à la minute près' : `${min(t)} ${t > 0 ? 'de plus' : 'de moins'}`);
+const min = (t) => court(Math.max(60, Math.abs(t))), ecartMin = (t) => (Math.abs(t) < 60 ? 'à la minute près' : `${min(t)} ${t > 0 ? 'de plus' : 'de moins'}`);
 const court = (t) => (t === null || t === undefined ? '–' : t < 30 ? '0' : t < 3600 ? `${Math.max(1, Math.round(t / 60))} min` : duree(t));
 
 /** Barres autour de zéro : temps de chaque secteur, comparé à une référence. Vers le haut, plus lent. */

@@ -71,7 +71,7 @@ export function exposer(d, { route, f, e, s, plan, nom = () => 'un concurrent' }
     ],
   };
   if (d.genre === 'ciel') return {
-    titre: 'Le ciel se gâte devant', situation: `${{ orage: 'Un orage', pluie: 'De la pluie', mouille: 'Un sol détrempé', brouillard: 'Du brouillard', tempete: 'Une tempête de sable' }[d.temps] ?? 'Du mauvais temps'} t’attend sans doute vers le km ${Math.round(d.s0 / 1000)}, ${loin ? `dans ${loin} km` : 'tout près'}. Le radar de « Stratégie » montre ce qui change en passant plus tôt ou plus tard.`,
+    titre: 'Le ciel se gâte devant', situation: `${{ orage: 'Un orage', pluie: 'De la pluie', mouille: 'Un sol détrempé', brouillard: 'Du brouillard', tempete: 'Une tempête de sable' }[d.temps] ?? 'Du mauvais temps'} t’attend sans doute vers le km ${Math.round(d.s0 / 1000)}, ${loin ? `dans ${loin} km` : 'tout près'}. La ligne « Météo » de la frise, dans « Stratégie », montre ce qui change en passant plus tôt ou plus tard.`,
     options: [
       { id: 'plan', nom: CONSIGNES.ciel.plan, pour: 'Rien ne change, et la prévision peut se tromper.', contre: 'Si elle dit vrai, tu passes au mauvais moment.' },
       { id: 'forcer', nom: CONSIGNES.ciel.forcer, pour: 'Un cran d’allure en plus jusque-là : une chance de passer avant le pire.', contre: 'Plus de fautes et d’usure tout de suite, et le mauvais temps peut arriver plus tôt que prévu.' },

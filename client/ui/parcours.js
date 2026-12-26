@@ -8,7 +8,7 @@ import { previsions, traits, difficulte, lieuEtape, tracerRoute, cadrer, icone, 
 
 export function vueParcours(el, app) {
   let sel = 0, niveau = 1, route, canvas, points = [];
-  const carte = h('div'), etapes = h('div'), detail = h('div');
+  const reperes = h('div.legende.petit'), carte = h('div'), etapes = h('div'), detail = h('div');
   el.append(h('div.large.parcours', {}, carte, etapes, detail));
 
   const avant = () => app.meta.phase === 'inscription';
@@ -19,9 +19,9 @@ export function vueParcours(el, app) {
     c.clearRect(0, 0, W, H); tracerRoute(c, route, px, pz);
     const q = route.secteurs[sel]; c.strokeStyle = '#f3ecdc'; c.lineWidth = 1.5; c.setLineDash([3, 3]); for (const x of [q.s0, q.s1]) { const i = Math.min(N - 1, Math.round(x / STEP)); c.beginPath(); c.moveTo(px(i), 4); c.lineTo(px(i), H - 4); c.stroke(); } c.setLineDash([]);
     points = [];
-    c.font = '12px system-ui'; c.textAlign = 'center';
-    const lieu = (sm, txt, bas) => { const i = Math.min(N - 1, Math.round(sm / STEP)), x = px(i), y = pz(i); c.fillStyle = '#f3ecdc'; c.beginPath(); c.moveTo(x - 6, y + 4); c.lineTo(x, y - 7); c.lineTo(x + 6, y + 4); c.fill(); if (W > 700) { const X = Math.max(40, Math.min(W - 40, x)), Y = bas ? y + 26 : y - 16; c.strokeStyle = '#162226'; c.lineWidth = 5; c.strokeText(txt, X, Y); c.fillText(txt, X, Y); } points.push({ x, y, txt: `${txt}\nkm ${Math.round(sm / 1000)}` }); };
-    lieu(0, route.depart); route.bivouacs.forEach((b, i) => lieu(b.s, b.nom, i % 2)); lieu(route.total, route.arrivee);
+    c.font = '12px system-ui'; c.textAlign = 'center'; const noms = [];
+    const lieu = (sm, txt, bas) => { const i = Math.min(N - 1, Math.round(sm / STEP)), x = px(i), y = pz(i); c.fillStyle = '#f3ecdc'; c.beginPath(); c.moveTo(x - 6, y + 4); c.lineTo(x, y - 7); c.lineTo(x + 6, y + 4); c.fill(); if (W <= 700) { const n = noms.push(txt); c.strokeStyle = '#162226'; c.lineWidth = 5; c.strokeText(n, x, y - 11); c.fillText(n, x, y - 11); } else { const X = Math.max(40, Math.min(W - 40, x)), Y = bas ? y + 26 : y - 16; c.strokeStyle = '#162226'; c.lineWidth = 5; c.strokeText(txt, X, Y); c.fillText(txt, X, Y); } points.push({ x, y, txt: `${txt}\nkm ${Math.round(sm / 1000)}` }); };
+    lieu(0, route.depart); route.bivouacs.forEach((b, i) => lieu(b.s, b.nom, i % 2)); lieu(route.total, route.arrivee); reperes.replaceChildren(...noms.map((n, k) => h('span', {}, h('b', {}, k + 1), ` ${n}`)));
     if (app.live) for (const r of [...app.live.cl].reverse()) { if (r.et === 0) continue; const v = app.meta.cars[r.id], i = Math.min(N - 1, Math.round(r.s / STEP)), x = px(i), y = pz(i), moi = r.id === app.meta.monId; c.fillStyle = v.couleur; c.strokeStyle = moi ? '#ffc531' : '#0e171a'; c.lineWidth = moi ? 3 : 2; c.beginPath(); c.arc(x, y, moi ? 8 : 6, 0, 7); c.fill(); c.stroke(); points.push({ x, y, txt: `${v.nom}\nkm ${Math.round(r.s / 1000)}` }); }
   }
   function rendre() {
@@ -38,7 +38,7 @@ export function vueParcours(el, app) {
         h('div.chiffres', {}, ...[[`${nb(route.total / 1000)} km`, 'de A à B'], [String(route.bivouacs.length + 1), 'étapes'], [`${nb(deniv)} m`, 'de montée'], [nb(S.reduce((t, q) => t + q.virages, 0)), 'virages serrés']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span.muet', {}, b)))),
         avant() && h('p', {}, h('button.fort', { onclick: () => app.aller('preparer') }, 'Préparer ma course'))),
       h('div.panneau', {}, h('h3', {}, 'Types de sol'), camembert(moyenne(S), { taille: 116 }))),
-      h('div.panneau.graph', {}, canvas));
+      h('div.panneau.graph', {}, canvas, reperes, h('p.petit.muet', { style: 'margin:8px 0 0' }, 'Entre les pointillés : le secteur ouvert plus bas.')));
     const E = Array.from({ length: route.bivouacs.length + 1 }, (_, k) => S.slice(k * SECTEURS_PAR_ETAPE, (k + 1) * SECTEURS_PAR_ETAPE)), lieu = (k) => lieuEtape(route, k);
     etapes.replaceChildren(h('h2', {}, 'Les étapes'), h('div.etapes', {}, ...E.map((l, k) => {
       const ter = {}; for (const q of l) for (const t of q.terrain) ter[t.nom] = (ter[t.nom] || 0) + t.p; const diff = Math.round(l.reduce((t, q) => t + q.difficulte, 0) / l.length);
@@ -60,7 +60,7 @@ export function vueParcours(el, app) {
           traits(route, q), h('h3', {}, `Météo vers ${vers(m.hp)}`), h('p', {}, `${phrase(m)}, ${mot('temperature', m.temp)} (${m.temp} °C), ${m.nuit ? 'de nuit' : 'de jour'}. Prévision ${mot('confiance', m.confiance)}.`),
           h('h3', {}, 'Les notes du copilote'), h('ul', { style: 'padding-left:20px;margin:8px 0' }, ...conseils(q, m, app.route).map((c) => h('li', {}, c))), h('button', { onclick: () => app.reglerSecteur(sel) }, avant() ? 'Régler ce secteur dans mon plan' : 'Voir ce secteur dans ma stratégie')),
         h('div', {}, h('div.rang', { style: 'margin-bottom:10px' }, h('h3', {}, 'Roadbook'), h('div.segment.pousse', {}, ...[[1, 'Essentiel'], [0, 'Complet'], [2, 'Dangers']].map(([n, t]) => h('button', { 'aria-pressed': niveau === n, onclick: () => { niveau = n; detailler(); } }, t)))),
-          h('div.tablewrap', {}, h('ol.notes', {}, ...notes.slice(0, 400).map((n) => h(`li.n${n.niveau}`, {}, h('b', {}, `km ${(n.s / 1000).toFixed(1).replace('.', ',')}`), icone(n), h('span', {}, n.txt), h('span.muet.petit', {}, n.type === 'virage' ? `rayon ${Math.round(n.r)} m` : n.type === 'danger' ? ['', 'prudence', 'ralentir', 'très dangereux'][n.niveau] : '')))))))
+          h('div.tablewrap', {}, h('ol.notes', {}, ...notes.slice(0, 400).map((n) => h(`li.n${n.niveau}`, {}, h('b', {}, `km ${(n.s / 1000).toFixed(1).replace('.', ',')}`), icone(n), h('span', {}, n.txt), h('span.muet.petit', {}, n.type === 'virage' ? ['', '', 'freiner', 'freiner fort'][n.niveau] : n.type === 'danger' ? ['', 'prudence', 'ralentir', 'très dangereux'][n.niveau] : '')))))))
     );
     const L = detail.querySelector('.sects'), b = L.children[sel]; L.scrollLeft = b.offsetLeft - L.offsetLeft - L.clientWidth / 2 + b.offsetWidth / 2;
   }

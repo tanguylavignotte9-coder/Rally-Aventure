@@ -44,7 +44,7 @@ const serveur = http.createServer((req, res) => {
 
 // ---- Course en cours ----
 let race;
-const clients = new Set();
+const clients = new Set(), salon = []; // salon : messages des joueurs, gardés d'une course à l'autre
 const envoyer = (ws, o) => { if (ws.readyState === 1) ws.send(typeof o === 'string' ? o : JSON.stringify(o)); };
 const tous = (o) => { const s = JSON.stringify(o); for (const c of clients) envoyer(c, s); };
 function prochainDepart() {
@@ -65,7 +65,7 @@ function alerter(c, d) {
 }
 function etatPour(ws) {
   const x = ws.joueur && race.inscrits.get(ws.joueur), c = ws.joueur && race.cars.find((q) => q.joueur === ws.joueur);
-  return { t: 'course', ...race.meta(), fil: race.fil.slice(-60), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, cleAlertes: CLE_PUBLIQUE, maintenant: Date.now() };
+  return { t: 'course', ...race.meta(), fil: [...race.fil.slice(-80), ...salon].sort((a, b) => a.quand - b.quand), moi: ws.joueur ?? null, admin: !!ws.admin, inscription: x ?? null, plan: c?.plan ?? x?.plan ?? null, monId: c?.id ?? null, cleAlertes: CLE_PUBLIQUE, maintenant: Date.now() };
 }
 const publier = () => { for (const c of clients) envoyer(c, etatPour(c)); };
 
@@ -124,7 +124,7 @@ wss.on('connection', (ws) => {
       else if (m.t === 'desinscrire') { race.desinscrire(ws.joueur); publier(); }
       else if (m.t === 'plan') { err = race.majPlan(ws.joueur, m.plan); if (!err) { ok = 'Plan transmis à l’équipage.'; envoyer(ws, etatPour(ws)); } }
       else if (m.t === 'ordre') { err = race.ordreJoueur(ws.joueur, m); if (!err) { ok = 'Consigne transmise.'; const d = race.detail(ws.joueur); if (d) envoyer(ws, d); } }
-      else if (m.t === 'chat') { const txt = String(m.txt ?? '').trim().slice(0, 200); if (txt) { const e = { t: Math.round(race.t), id: null, qui: ws.joueur, txt, type: 'chat', km: null }; race.fil.push(e); tous({ t: 'evt', e }); } }
+      else if (m.t === 'chat') { const txt = String(m.txt ?? '').trim().slice(0, 200); if (txt) { const e = { t: Math.round(race.t), quand: Date.now(), id: null, qui: ws.joueur, txt, type: 'chat', km: null }; salon.push(e); if (salon.length > 100) salon.shift(); tous({ t: 'evt', e }); } }
     } catch (e) { console.error(e); err = 'Demande invalide.'; }
     if (err) envoyer(ws, { t: 'info', niveau: 'erreur', txt: err }); else if (ok) envoyer(ws, { t: 'info', niveau: 'ok', txt: ok });
   });

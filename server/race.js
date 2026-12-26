@@ -83,7 +83,7 @@ export class Race {
     if (r === 1 && this.cars.filter((o) => o.passages.length >= k).length > 1) this.evt(car, `signe le meilleur temps cumulé au point de passage ${k}`, 'temps');
   }
   evt(car, txt, type, autre) {
-    const e = { t: Math.round(this.t), id: car?.id ?? null, qui: car?.nom ?? null, txt, type, autre, km: car ? Math.round(car.s / 1000) : null };
+    const e = { t: Math.round(this.t), quand: Date.now(), id: car?.id ?? null, qui: car?.nom ?? null, txt, type, autre, km: car ? Math.round(car.s / 1000) : null };
     this.fil.push(e); if (this.fil.length > 200) this.fil.shift(); this.onEvent?.(e);
   }
 

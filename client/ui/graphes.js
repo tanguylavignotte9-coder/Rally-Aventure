@@ -42,6 +42,7 @@ export function camembert(surf, { taille = 84, legende = true } = {}) {
   return el;
 }
 export function melangeSurfaces(q) { return h('span.terrain', {}, ...q.surf.map((p, i) => ({ p, i })).filter((e) => e.p > 0.07).sort((a, b) => b.p - a.p).map(({ p, i }) => h('span', {}, h('i', { style: `background:${COUL_SURF[i]}` }), `${SURFACES[i].nom} ${Math.round(p * 100)} %`))); }
+/** Choix de l'allure, toujours nommée : chaque bouton porte son nom, ou un seul nom suit les crans si la place manque (style.css). */
 export function boutonsAllure(val, change, off = false) {
-  return h('div.allure', { role: 'group', 'aria-label': 'Allure' }, ...ALLURES.map((a, k) => h(`button.al${k}`, { type: 'button', 'aria-pressed': k === val, 'aria-label': a.nom, disabled: off, bulle: `${a.nom} : ${a.desc}`, onclick: () => change(k) }, String(k + 1))));
+  return h('div.allure', {}, h('div', { role: 'group', 'aria-label': 'Allure' }, ...ALLURES.map((a, k) => h(`button.al${k}`, { type: 'button', 'aria-pressed': k === val, 'aria-label': a.nom, disabled: off, bulle: `${a.nom} : ${a.desc}`, onclick: () => change(k) }, h('i', { style: `height:${4 + 3 * k}px` }), h('span', {}, a.nom)))), h('b', { 'aria-hidden': 'true' }, `Allure : ${ALLURES[val].nom.toLowerCase()}`));
 }

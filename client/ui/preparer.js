@@ -145,7 +145,7 @@ export function vuePreparer(el, app) {
     return h('article.panneau.secteur' + (passe ? '.passe' : '') + (ici ? '.ici' : '') + (vise ? '.vise' : ''), {},
       h('div', {}, h('h3', {}, `${q.i + 1}. ${q.nom}`), h('p.petit', {}, difficulte(q.difficulte), ` ${q.terrain.map((t) => t.nom.toLowerCase()).join(', ')}`)), melangeSurfaces(q),
       traits(route(), q), h('p.petit.ciel', { bulle: `Prévision ${mot('confiance', m.confiance)}` }, iconeMeteo(m.T, m.nuit, 18), ` ${phrase(m)}, ${mot('temperature', m.temp)}${m.nuit ? ', de nuit' : ''}`), h('ul.petit', {}, avis(q, m, route()).map((c) => h('li', {}, c))),
-      h('div.reglages', {}, h('div', { 'data-q': q.i }, passe ? h('span.muet', {}, 'Déjà parcouru') : ''), h('div.rang', {}, boutonsAllure(p.al, (k) => { p.al = k; change(); }, passe), sel(p.pr, M.PRESSIONS.map((x, k) => [k, `Pression ${x.nom.toLowerCase()}`]), (v) => (p.pr = +v), passe, `Pression, secteur ${q.i + 1}`)), h('p.petit.muet', { 'data-pr': q.i }),
+      h('div.reglages', {}, h('div', { 'data-q': q.i }, passe ? h('span.muet', {}, 'Déjà parcouru') : ''), boutonsAllure(p.al, (k) => { p.al = k; change(); }, passe), h('div.rang', {}, sel(p.pr, M.PRESSIONS.map((x, k) => [k, `Pression ${x.nom.toLowerCase()}`]), (v) => (p.pr = +v), passe, `Pression, secteur ${q.i + 1}`)), h('p.petit.muet', { 'data-pr': q.i }),
         h('button.discret.petit', { type: 'button', onclick: () => app.voirSecteur(q.i) }, 'Carte et roadbook')));
   }
   function carteBivouac(b, ici) {

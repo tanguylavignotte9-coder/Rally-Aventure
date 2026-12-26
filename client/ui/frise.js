@@ -35,7 +35,7 @@ export function frise({ route, est, plan, f, meteo, radar, depart, etape, ici, p
   nom('Météo', mil + 8); nom('Allure', Y.allure + 16); nom('Risque', Y.risque + 14);
   for (const q of S) {
     const a = x(q.s0), al = plan.secteurs[q.i].al, r = E.get(q.i)?.risque;
-    svg.append(s('g', { class: `al${al}` }, s('rect', { x: a + 1, y: Y.allure, width: l - 2, height: 22, rx: 3, style: 'fill:var(--c)' }), s('text', { x: a + l / 2, y: Y.allure + 16, 'text-anchor': 'middle', style: `fill:#111;font-weight:800;font-size:${etroit ? 10 : 12}px` }, String(al + 1))));
+    svg.append(s('g', { class: `al${al}` }, s('rect', { x: a + 1, y: Y.allure, width: l - 2, height: 22, rx: 3, fill: '#30434a', opacity: 0.35 }), s('rect', { x: a + 1, y: Y.allure + 18 - 4.5 * al, width: l - 2, height: 4 + 4.5 * al, rx: 2, style: 'fill:var(--c)' })));
     if (r !== undefined) for (let k = 0; k < RISQUES.length; k++) rect({ x: a + 2, y: Y.risque + 14 - k * 4.5, width: l - 4, height: 3, rx: 1, fill: k <= r ? RISQUE[r] : '#30434a' });
   }
 
@@ -68,5 +68,5 @@ export function frise({ route, est, plan, f, meteo, radar, depart, etape, ici, p
   });
   svg.addEventListener('pointerleave', () => { cacherBulle(); vise.setAttribute('opacity', 0); }); svg.addEventListener('click', (e) => { const i = quel(e); if (i !== null) { cacherBulle(); choisir(i); } });
   const sols = SURFACES.map((_, k) => k).filter((k) => S.some((q) => q.surf[k] > 0.03));
-  return h('div', {}, svg, h('div.legende.petit.muet', {}, ...sols.map((k) => h('span', {}, h('i', { style: `background:${COUL_SURF[k]}` }), SURFACES[k].nom)), h('span', {}, h('i', { style: 'background:#4b9bff' }), 'Pluie, sol mouillé'), h('span', {}, h('i', { style: 'background:#d5dedd' }), 'Brouillard'), h('span', {}, h('i', { style: 'background:#e8b04b' }), 'Vent de sable'), h('span', {}, h('i', { style: `background:${NUIT};opacity:.5` }), 'Nuit'), h('span', {}, h('i.trait'), 'Arrêt au bivouac'), h('span', {}, h('i.seuil'), 'Zone à risque')));
+  return h('div', {}, svg, h('div.legende.petit.muet', {}, ...sols.map((k) => h('span', {}, h('i', { style: `background:${COUL_SURF[k]}` }), SURFACES[k].nom)), h('span', {}, h('i', { style: 'background:#4b9bff' }), 'Pluie, sol mouillé'), h('span', {}, h('i', { style: 'background:#d5dedd' }), 'Brouillard'), h('span', {}, h('i', { style: 'background:#e8b04b' }), 'Vent de sable'), h('span', {}, h('i', { style: `background:${NUIT};opacity:.5` }), 'Nuit'), h('span', {}, ALLURES.map((a, k) => h(`i.al${k}`, { style: `background:var(--c);height:${5 + 2 * k}px;margin-right:2px` })), ` Allure, de ${ALLURES[0].nom.toLowerCase()} à ${ALLURES.at(-1).nom.toLowerCase()}`), h('span', {}, h('i.trait'), 'Arrêt au bivouac'), h('span', {}, h('i.seuil'), 'Zone à risque')));
 }

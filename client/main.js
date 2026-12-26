@@ -11,7 +11,7 @@ import { dialogueAlertes, reprendreAlertes } from '/ui/alertes.js';
 import { installerSon } from '/ui/son.js';
 import { montrerRetour } from '/ui/retour.js';
 
-export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0 };
+export const app = { route: null, meta: null, live: null, moi: null, ws: null, ecoute: {}, decalage: 0, nonLus: 0 };
 globalThis.app = app;
 app.on = (n, f) => (app.ecoute[n] ??= []).push(f);
 app.dire = (n, x) => (app.ecoute[n] || []).forEach((f) => f(x));
@@ -51,13 +51,18 @@ function connecter() {
     if (m.t === 'course') recevoirCourse(m);
     else if (m.t === 'live') { app.live = m; app.T = m.T; app.meta.vitesse = m.v; app.dire('live', m); statut(); }
     else if (m.t === 'moi') { const avant = app.moi, cle = (x) => x?.dilemmes?.filter((d) => !d.choix).map((d) => d.genre).join() ?? ''; app.moi = m; if (cle(avant) !== cle(m) || avant?.etat !== m.etat) { dessinerOnglets(); if (enAttente(app) && cle(m).length > cle(avant).length) { toast('Ton équipage a besoin d’une décision.'); app.son?.signal('decision', 5); } } app.dire('moi', m); }
-    else if (m.t === 'evt') { app.meta?.fil.push(m.e); app.dire('evt', m.e); app.son?.evenement(m.e, app.meta.monId, app.meta.vitesse > 3); }
+    else if (m.t === 'evt') { app.meta?.fil.push(m.e); if (app.meta?.fil.length > 600) app.meta.fil.shift(); recu(m.e); app.dire('evt', m.e); app.son?.evenement(m.e, app.meta.monId, app.meta.vitesse > 3); }
     else if (m.t === 'jeton') { localStorage.setItem('jeton', m.jeton); localStorage.setItem('pseudo', m.pseudo); reprendreAlertes(app); }
     else if (m.t === 'bilan') { app.bilan = m; app.dire('bilan', m); }
     else if (m.t === 'retour') montrerRetour(app, m);
     else if (m.t === 'refus') { if (m.txt) app.dire('refus', m.txt); else { localStorage.removeItem('jeton'); portail('Le serveur a redémarré et les comptes ont été effacés. Recrée le tien pour continuer.'); } }
     else if (m.t === 'info') toast(m.txt, m.niveau);
   };
+}
+/** Message d'un autre joueur : annoncé partout, compté comme non lu tant que le fil n'est pas ouvert. */
+function recu(e) {
+  if (e.type !== 'chat' || e.qui === app.meta?.moi) return; const vus = [...document.querySelectorAll('.messages')].some((x) => x.offsetParent), bref = app.vue === 'direct';
+  if (!vus) { app.nonLus++; if (!bref) toast(`${e.qui} : ${e.txt}`); }
 }
 function recevoirCourse(m) {
   const phase = app.meta?.phase; app.decalage = m.maintenant - Date.now(); app.meta = m;
@@ -95,7 +100,7 @@ function portail(message = '') {
   function regler(c) {
     creer = c; erreur.textContent = ''; modes[0].setAttribute('aria-pressed', !c); modes[1].setAttribute('aria-pressed', c);
     titre.textContent = c ? 'Rejoins le raid' : 'Content de te revoir'; ok.textContent = c ? 'Créer mon compte' : 'Se connecter';
-    aide.textContent = c ? 'Choisis un pseudo et un code secret. Retiens le code : il te servira à revenir depuis un autre appareil.' : 'Entre ton pseudo et ton code secret.'; code.autocomplete = c ? 'new-password' : 'current-password';
+    aide.textContent = c ? 'Choisis un pseudo et un code secret. Retiens le code\u00a0: il te servira à revenir depuis un autre appareil.' : 'Entre ton pseudo et ton code secret.'; code.autocomplete = c ? 'new-password' : 'current-password';
   }
   el.replaceChildren(h('div.marque', {}, 'RALLY', h('b', {}, 'AVENTURE')), h('form.panneau', { onsubmit: (e) => { e.preventDefault(); erreur.textContent = ''; app.envoyer({ t: 'login', creer, pseudo: pseudo.value, code: code.value }); } },
     h('div.segment', { role: 'group', 'aria-label': 'Connexion ou création de compte' }, ...modes), titre, aide, message && h('p.avis', {}, message),
@@ -109,7 +114,7 @@ $('compte').onclick = () => {
   const adm = (o) => app.envoyer({ t: 'admin', ...o }), code = h('input', { type: 'password', placeholder: 'Code organisateur', 'aria-label': 'Code organisateur' }), date = h('input', { type: 'datetime-local', value: local(m.departPrevu || Date.now()), 'aria-label': 'Date de départ' });
   d.replaceChildren(h('h2', {}, m.moi), h('p', {}, h('button', { onclick: () => { localStorage.removeItem('jeton'); location.reload(); } }, 'Se déconnecter'), ' ', h('button', { onclick: app.reglerAlertes }, 'Alertes'), ' ', h('button', { onclick: app.dialogueSon }, 'Son')), h('h3', { style: 'margin-top:20px' }, 'Organisation'),
     ...(m.admin ? [
-      m.phase === 'inscription' && h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant'))),
+      ...(m.phase === 'inscription' ? [h('div', {}, h('p', {}, 'Heure du départ'), h('div.rang', {}, date, h('button', { onclick: () => { adm({ cmd: 'programmer', date: +new Date(date.value) }); d.close(); } }, 'Programmer')), h('p', {}, h('button.fort', { onclick: () => { adm({ cmd: 'lancer' }); d.close(); } }, 'Donner le départ maintenant')))] : []),
       h('p', {}, 'Vitesse du temps (essais)'), h('div.rang', {}, ...COURSE.vitesses.map((v) => h('button', { 'aria-pressed': m.vitesse === v, onclick: () => { adm({ cmd: 'vitesse', v }); d.close(); } }, '×' + v))),
       h('p', { style: 'margin-top:18px' }, h('button', { onclick: () => { if (confirm('Abandonner la course en cours et créer un nouveau parcours ?')) { adm({ cmd: 'nouvelle' }); d.close(); } } }, 'Nouveau parcours'))]
       : [h('p.muet', {}, 'Le code s’affiche dans la fenêtre du serveur.'), h('div.rang', {}, code, h('button', { onclick: () => { adm({ cmd: 'code', code: code.value }); d.close(); } }, 'Valider'))]),
